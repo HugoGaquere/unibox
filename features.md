@@ -47,16 +47,30 @@ App
 - Warning when a bridge reports that its network stopped working, with the steps to reconnect
 - Typing indicators in the inbox and in conversations
 
+### Built, still being tested ([PR 7](https://github.com/HugoGaquere/unibox/pull/7))
+
+Look
+- Liquid Glass on iOS 26 and later, with a message box of three glass shapes that follows the keyboard
+- Settings with your account, appearance (light, dark or system) and storage, where downloaded media can be cleared
+
+Chats
+- Start a new chat, by phone number or by name
+- Chat details: members, mute, favourite, and the photos, files and links shared in the chat
+- Message requests from people you aren't connected with: accept, hide, or answer in the network's own app
+- Cards for what only the network's own app can show, with a button to open it there
+- The character limit of each network shown while writing
+- `@Mentions` in groups, with suggestions while typing
+
+Messages
+- Swipe a message to the right to reply
+- Double-tap to react, five quick reactions you can choose, any other emoji, and the list of who reacted
+- Voice messages at 1×, 1.5× or 2×, with a waveform you can drag, a small player in the inbox, and Raise to Listen
+
 ---
 
 ## First version: still to build
 
-- [ ] Start a new chat
-- [ ] Chat details
 - [ ] Notifications (on hold)
-- [ ] **Message requests (Instagram and Messenger):** Messages from people you are not connected with arrive as Message Requests (or Matrix room invites) and require an Accept / Decline flow. Both `mautrix-meta` and `mautrix-instagram` expose `MessageRequest` with accept-button support; v1 needs a place in the inbox and a banner in the chat view for pending requests. Sources: [mautrix-meta](https://github.com/mautrix/meta/blob/main/pkg/connector/capabilities.go), [Apple Messages](https://support.apple.com/guide/iphone/report-spam-and-block-senders-iph3f94d910d/ios).
-- [ ] **Per-network capability limits, fallback cards, and "Open in native app":** Bridges differ sharply (for example: Instagram web sessions reject generic files, drop media captions, and cap messages at 1,000 characters; WhatsApp caps edits at 15 minutes and deletions at 48 hours; Instagram Reels/Stories, view-once media, and missed calls cannot be handled natively). In [r/beeper discussions](https://www.reddit.com/r/beeper/comments/1jszqu9/things_that_are_stopping_me_from_moving_to_beeper/) and [feature requests](https://www.reddit.com/r/beeper/comments/1gzznwc/emergent_feature_requests/), unsupported media and silent send failures are a top reason people switch back to native apps. v1 should respect per-network limits in the composer, render clean fallback cards for unsupported items, and include a one-tap "Open in WhatsApp / Instagram / Messenger" escape hatch in Chat Details.
-- [ ] **`@Mentions` composer autocomplete and highlighting:** Typing `@` in a group chat should suggest members, send proper Matrix intentional mentions (`FmtUserLink` / `FmtAtRoomMention`, supported by all three bridges), and visually highlight messages that mention you—especially in muted chats. Sources: [WhatsApp](https://blog.whatsapp.com/never-miss-what-matters-in-your-group-chats), [mautrix-whatsapp](https://github.com/mautrix/whatsapp/blob/main/pkg/connector/capabilities.go).
 
 ---
 
@@ -90,10 +104,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Writing and replying
 
-- [ ] **Swipe to reply** — Swipe right on any message bubble with one thumb to immediately quote and reply to it.
-  Apps: [Apple Messages](https://support.apple.com/guide/iphone/send-and-reply-to-messages-iph82fb73ba3/ios), WhatsApp, Instagram, Messenger, Telegram, Signal · Value: high · Effort: small · Feasibility: yes.
-- [ ] **Quick reaction bar and double-tap to react** — Double-tap a message to send a default reaction (such as ❤️ or 👍) or pick from a customizable quick-reaction strip before opening the full emoji picker.
-  Apps: [Apple Messages](https://support.apple.com/guide/iphone/react-with-tapbacks-iph018d3c336/ios), [Telegram](https://telegram.org/blog/reactions-spoilers-translations), Instagram, Messenger · Value: high · Effort: small · Feasibility: yes (WhatsApp, Messenger, and Instagram allow one reaction per user per message).
 - [ ] **Forward messages (single and multi-select)** — Select one or several messages or media items and forward them to one or more chats across any connected network.
   Apps: [Beeper](https://help.beeper.com/en_US/quick-references/how-to-forward-a-message-in-beeper), [Element X](https://github.com/element-hq/element-x-ios/pull/6383), WhatsApp, Telegram · Value: high · Effort: small · Feasibility: yes (re-sends content to target rooms; `mautrix-whatsapp` also supports MSC4553 forward metadata).
 - [ ] **Send Later (scheduled messages)** — Compose a message now and schedule it to send automatically at a future date and time so you do not wake people up or forget a follow-up.
@@ -111,8 +121,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Finding things
 
-- [ ] **Shared media, links, and files browser** — Open a tabbed gallery in Chat Details to browse every photo, video, document, and link shared in that conversation.
-  Apps: [Beeper](https://help.beeper.com/en_US/quick-references/viewing-photo-and-video-galleries-in-beeper), [Element X](https://github.com/element-hq/element-x-ios/pull/6500), WhatsApp, Telegram · Value: high · Effort: medium · Feasibility: yes (`TimelineFilter::OnlyMessage` in `matrix-rust-sdk` filters images, videos, files, and audio; links can be extracted client-side).
 - [ ] **In-chat search with jump-to-message** — Search keywords inside the current conversation and step through matching messages in context.
   Apps: [Beeper requests](https://www.reddit.com/r/beeper/comments/1gzznwc/emergent_feature_requests/), WhatsApp, Telegram, Apple Messages · Value: high · Effort: small · Feasibility: limited (fast over cached events via `matrix-rust-sdk` [SearchService](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/search_service.rs); older uncached history requires local backfill or server-side search).
 - [ ] **Bookmarks / Starred messages** — Save important messages (addresses, confirmation numbers, links) from any network into one private Bookmarks view.
@@ -143,8 +151,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Media, voice, and rich content
 
-- [ ] **Voice playback speed, waveform scrubbing, and Raise to Listen** — Play voice messages at 1x, 1.5x, or 2x speed, drag the waveform to scrub, keep listening while switching chats, and lift the iPhone to your ear to route audio to the earpiece.
-  Apps: [WhatsApp](https://blog.whatsapp.com/making-voice-messages-better), [Beeper](https://help.beeper.com/en_US/ios/how-do-i-stop-voice-messages-playing-through-the-earpiece-on-iphone-raise-to-listen), [Telegram](https://telegram.org/blog/video-1000), Element X · Value: high · Effort: small · Feasibility: yes (`AVAudioPlayer` rate + iOS proximity sensor + `AVAudioSession`).
 - [ ] **On-device voice message transcription** — Convert incoming voice notes into readable text directly under the audio bubble so you can read them in quiet or noisy places.
   Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/voice-transcriptions), [WhatsApp](https://faq.whatsapp.com/241617298315321), [Apple Messages](https://support.apple.com/guide/iphone/use-audio-messages-iph2e42d3117/ios), [Telegram](https://telegram.org/blog/topics-in-groups-collectible-usernames) · Value: high · Effort: medium · Feasibility: yes (Apple's on-device [SFSpeechRecognizer](https://developer.apple.com/documentation/speech/sfspeechrecognizer) with `requiresOnDeviceRecognition = true`, or a bundled on-device Whisper model; no server or paid entitlement needed).
 - [ ] **Multi-photo album grouping and carousel viewer** — Group consecutive photos from the same sender into a tidy grid bubble, with a smooth full-screen swipe viewer and optional auto-save to Photos.
@@ -202,8 +208,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
   Apps: [Element X](https://github.com/element-hq/element-x-ios/pull/6620), WhatsApp, Telegram, Beeper · Value: high · Effort: medium · Feasibility: limited (requires a Share Extension target and an App Group entitlement to share the Matrix session, which needs a paid Apple Developer account; free personal profiles strip App Groups).
 - [ ] **Inbox density and composer preferences** — Switch between compact and detailed inbox rows, toggle colored network icons, disable GIF autoplay, and choose whether the Return key sends or inserts a newline.
   Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-app-settings), [Beeper iOS v4.0.17](https://www.beeper.com/changelog/ios/4.0.17-12572) · Value: medium · Effort: small · Feasibility: yes.
-- [ ] **Storage and media cache manager** — Inspect how much storage cached photos and videos use, set an automatic retention cap, and clear caches in one tap.
-  Apps: [Beeper](https://help.beeper.com/en_US/quick-references/how-do-i-manage-storage-on-beeper-desktop), [Element X](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/client.rs), WhatsApp, Telegram · Value: medium · Effort: small · Feasibility: yes (`Client::set_media_retention_policy` and `Client::clear_caches` are built into `matrix-rust-sdk`).
 - [ ] **Siri Shortcuts and Action Button (App Intents)** — Trigger quick actions like "Open Unread", "Message [contact]", or "Toggle Incognito" from Apple Shortcuts, Spotlight, or the iPhone Action Button.
   Apps: [Beeper](https://blog.beeper.com/2025/07/16/the-new-beeper/), WhatsApp, Apple Messages · Value: medium · Effort: small · Feasibility: yes (`AppIntents` runs inside the main app process on iOS 17 without App Groups or a paid developer account).
 - [ ] **Home Screen and Lock Screen widgets** — Show unread counts or quick-launch shortcuts to pinned contacts right on the Home Screen or Lock Screen.
