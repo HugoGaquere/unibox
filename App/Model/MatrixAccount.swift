@@ -34,6 +34,7 @@ struct MatrixAccount {
 
     func signOut() async {
         try? await client.logout()
+        MediaLoader.clearDownloads()
         Self.deleteStore(stored.storeId)
     }
 

@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Unibox
 
@@ -74,6 +75,88 @@ final class UnitTests: XCTestCase {
         XCTAssertFalse(rules.canEdit(sentAt: now.addingTimeInterval(-901), now: now))
         XCTAssertFalse(rules.canDelete(sentAt: now, now: now))
         XCTAssertEqual(rules.maxTextLength, 1000)
+    }
+
+    func testRulesForFiles() throws {
+        let json = #"{"file":{"m.image":{"caption":-1,"max_size":100,"mime_types":{"image/jpeg":2,"image/gif":0}},"m.file":{"mime_types":{"*/*":1}},"org.matrix.msc3245.voice":{"mime_types":{"audio/mp4":2,"audio/ogg":1}}}}"#
+        let features = try JSONDecoder().decode(RoomFeatures.self, from: Data(json.utf8))
+        var rules = ChatRules(isBridged: true, features: features)
+        func problem(_ type: String, _ mimeType: String, _ size: Int) -> String? {
+            rules.problem(messageType: type, mimeType: mimeType, size: size, network: .instagram)
+        }
+        XCTAssertNil(problem("m.image", "image/jpeg", 100))
+        XCTAssertNotNil(problem("m.image", "image/jpeg", 101))
+        XCTAssertNotNil(problem("m.image", "image/gif", 1))
+        XCTAssertNotNil(problem("m.video", "video/mp4", 1))
+        XCTAssertNil(problem("m.file", "application/zip", 1))
+        XCTAssertFalse(rules.canCaption("m.image"))
+        XCTAssertFalse(rules.canSend("m.video"))
+        XCTAssertEqual(rules.voiceFormat, .m4a)
+        rules.features = nil
+        XCTAssertFalse(rules.canSend("m.image") || rules.canSend(ChatRules.voice))
+        rules.isBridged = false
+        XCTAssertTrue(rules.canSend("m.image") && rules.canCaption("m.image"))
+        XCTAssertNil(problem("m.image", "image/gif", 1000))
+    }
+
+    // MARK: - Voice messages and attachments
+
+    private func temporaryFile(_ name: String) -> URL { URL.temporaryDirectory.appending(path: "\(UUID().uuidString)-\(name)") }
+
+    func testWhatsAppVoiceMessagesPlay() throws {
+        let ogg = try Data(contentsOf: XCTUnwrap(Bundle(for: UnitTests.self).url(forResource: "voice", withExtension: "ogg")))
+        let stream = try OggOpus.parse(ogg)
+        XCTAssertEqual(stream.channels, 1)
+        XCTAssertEqual(stream.packets.count, 201)
+        XCTAssertEqual(try OggOpus.parse(OggOpus.write(stream)), stream)
+
+        let caf = temporaryFile("voice.caf")
+        try OggOpus.cafFile(fromOgg: ogg, to: caf)
+        let player = try AVAudioPlayer(contentsOf: caf)
+        XCTAssertTrue(player.prepareToPlay())
+        XCTAssertEqual(player.duration, 4, accuracy: 0.1)
+
+        XCTAssertNoThrow(try OggOpus.parse(ogg.prefix(ogg.count / 2)))
+        XCTAssertThrowsError(try OggOpus.parse(Data("not a voice message, but long enough".utf8)))
+    }
+
+    func testRecordingsBecomeOggOpus() throws {
+        let caf = temporaryFile("recording.caf")
+        try writeTone(to: caf, settings: VoiceRecorder.settings(.oggOpus))
+        let stream = try OggOpus.parse(OggOpus.ogg(fromCAF: caf))
+        XCTAssertEqual(stream.channels, 1)
+        let samples = stream.packets.reduce(0) { $0 + OggOpus.frames(in: $1) }
+        XCTAssertEqual(Double(samples) / 48000, 2, accuracy: 0.1)
+    }
+
+    /// Two seconds of sound, through the same encoder as the microphone.
+    private func writeTone(to url: URL, settings: [String: Any]) throws {
+        let file = try AVAudioFile(forWriting: url, settings: settings)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 96000))
+        buffer.frameLength = 96000
+        let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+        for index in 0..<96000 { samples[index] = sin(Float(index) * 0.05) * 0.5 }
+        try file.write(from: buffer)
+    }
+
+    func testPhotosAreMadeSmallerAndVideosBecomeMP4() async throws {
+        let options = UIGraphicsImageRendererFormat()
+        options.scale = 1
+        let large = UIGraphicsImageRenderer(size: CGSize(width: 4000, height: 3000), format: options).pngData {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        }
+        let photo = try Attachment.image(large)
+        XCTAssertEqual(photo.pixelSize, CGSize(width: 2560, height: 1920))
+        XCTAssertEqual(photo.mimeType, "image/jpeg")
+        XCTAssertEqual(try Data(contentsOf: photo.url).count, photo.size)
+
+        let source = try XCTUnwrap(Bundle(for: UnitTests.self).url(forResource: "video", withExtension: "mp4"))
+        let video = try await Attachment.video(source)
+        XCTAssertEqual(video.pixelSize.width / video.pixelSize.height, 640.0 / 360, accuracy: 0.02)
+        XCTAssertEqual(try XCTUnwrap(video.duration), 3, accuracy: 0.2)
+        XCTAssertNotNil(video.preview)
+        XCTAssertGreaterThan(video.size, 0)
     }
 
     func testUnknownBridgesGetPlainTextAndMatrixGetsEverything() {

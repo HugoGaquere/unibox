@@ -28,6 +28,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.social-networking
         UILaunchScreen: {}
+        NSMicrophoneUsageDescription: Pip uses the microphone to record voice messages.
+        NSCameraUsageDescription: Pip uses the camera to take photos you send.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         # Plain http is allowed only for a server on the local network, which CI needs.
         NSAppTransportSecurity:

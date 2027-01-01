@@ -6,6 +6,10 @@ struct MessageRow: View {
     let conversation: Conversation
     @Binding var messageToDelete: Message?
     @Binding var openedImage: Media?
+    /// A video or file to show in the system viewer.
+    @Binding var openedFile: URL?
+    @Environment(\.mediaLoader) private var loader
+    @State private var isOpening = false
 
     /// The most common reactions. Each network allows one per person, so picking another replaces it.
     private static let quickReactions = ["❤️", "👍", "😂", "😮", "😢", "🙏"]
@@ -75,8 +79,7 @@ struct MessageRow: View {
         bubbleContent(message)
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 21))
             .contextMenu { actions(message) }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(spokenDescription(message))
+            .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls))
     }
 
     @ViewBuilder private func bubbleContent(_ message: Message) -> some View {
@@ -98,12 +101,66 @@ struct MessageRow: View {
                 .accessibilityLabel("Photo")
                 if let caption { filled(message) { Text(caption) } }
             }
+        case .video(let file, let thumbnail, let aspectRatio, let duration, let caption):
+            VStack(alignment: .leading, spacing: 5) {
+                Button { open(file) } label: {
+                    Theme.incoming
+                        .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
+                        .overlay { RemoteImage(media: thumbnail, size: 900) { Color.clear } }
+                        .overlay { if isOpening { ProgressView() } else { PlaySymbol() } }
+                        .overlay(alignment: .bottomTrailing) {
+                            if let duration, duration > 0 {
+                                Text(duration.clock).font(.caption.monospacedDigit()).foregroundStyle(.white)
+                                    .padding(.horizontal, 7).padding(.vertical, 3)
+                                    .background(.black.opacity(0.55), in: .capsule).padding(10)
+                            }
+                        }
+                        .frame(maxWidth: 280)
+                        .clipShape(.rect(cornerRadius: 21))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Play video")
+                if let caption { filled(message) { Text(caption) } }
+            }
+        case .voice(let file, let duration, let waveform):
+            filled(message) {
+                VoiceBubble(id: message.id, duration: duration, waveform: waveform,
+                            color: message.isOwn ? Theme.onAction : Theme.action,
+                            buttonColor: message.isOwn ? Theme.action : Theme.onAction) {
+                    guard let loader else { throw ActionError("This voice message can't be loaded.") }
+                    return try await loader.playable(file)
+                } onError: { conversation.errorMessage = friendlyMessage(for: $0) }
+            }
+        case .file(let file, let size, let caption):
+            filled(message) {
+                Button { open(file) } label: {
+                    HStack(spacing: 10) {
+                        if isOpening { ProgressView().tint(message.isOwn ? Theme.onAction : Theme.action) } else { Image(systemName: "doc").font(.title2) }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(file.name).lineLimit(2)
+                            if let size { Text(size.formatted(.byteCount(style: .file))).font(.footnote) }
+                        }
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                if let caption { Text(caption) }
+            }
         case .attachment(let symbol, let title):
             filled(message) { Label(title, systemImage: symbol) }
         case .deleted:
             filled(message, isMuted: true) { Text("Message deleted").italic() }
         case .bridgeNotice(let text):
             Text(text)
+        }
+    }
+
+    private func open(_ file: RemoteFile) {
+        guard !isOpening, let loader else { return }
+        isOpening = true
+        Task {
+            do { openedFile = try await loader.download(file) } catch { conversation.errorMessage = friendlyMessage(for: error) }
+            isOpening = false
         }
     }
 
@@ -238,5 +295,28 @@ private extension View {
     /// Caps the width at a share of the screen, hugging the content when it is narrower.
     func containerRelativeWidth(_ share: CGFloat, alignment: Alignment) -> some View {
         frame(maxWidth: UIScreen.main.bounds.width * share, alignment: alignment)
+    }
+}
+
+/// Text is read as one sentence. Media keeps its buttons reachable.
+private struct Spoken: ViewModifier {
+    let description: String
+    let hasControls: Bool
+
+    func body(content: Content) -> some View {
+        if hasControls {
+            content.accessibilityElement(children: .contain).accessibilityLabel(description)
+        } else {
+            content.accessibilityElement(children: .combine).accessibilityLabel(description)
+        }
+    }
+}
+
+private extension Message.Content {
+    var hasControls: Bool {
+        switch self {
+        case .image, .video, .voice, .file: true
+        case .text, .attachment, .bridgeNotice, .deleted: false
+        }
     }
 }

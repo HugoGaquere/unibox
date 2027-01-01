@@ -6,6 +6,10 @@ struct Message: Identifiable, Equatable {
     enum Content: Equatable {
         case text(AttributedString)
         case image(Media, aspectRatio: Double, caption: String?)
+        case video(RemoteFile, thumbnail: Media?, aspectRatio: Double, duration: TimeInterval?, caption: String?)
+        /// `waveform` holds values from 0 to 1, and may be empty.
+        case voice(RemoteFile, duration: TimeInterval, waveform: [Float])
+        case file(RemoteFile, size: Int?, caption: String?)
         /// Something the app can name but not open yet.
         case attachment(symbol: String, title: String)
         /// Posted by a bridge, for example when it couldn't pass a message on.
@@ -79,14 +83,26 @@ extension Message {
                 content = .image(media, aspectRatio: ratio, caption: image.caption)
                 plainText = image.caption ?? "Photo"
             case .video(let video):
-                content = .attachment(symbol: "video", title: Self.title("Video", video.info?.duration))
+                var ratio = 16.0 / 9
+                if let width = video.info?.width, let height = video.info?.height, width > 0, height > 0 {
+                    ratio = Double(width) / Double(height)
+                }
+                content = .video(RemoteFile(media: Media(video.source), name: video.filename, mimeType: video.info?.mimetype ?? "video/mp4"),
+                                 thumbnail: video.info?.thumbnailSource.map(Media.init), aspectRatio: ratio,
+                                 duration: video.info?.duration, caption: video.caption)
+                plainText = video.caption ?? "Video"
             case .audio(let audio):
-                let isVoice = audio.voice != nil
-                content = .attachment(symbol: isVoice ? "waveform" : "music.note",
-                                      title: Self.title(isVoice ? "Voice message" : audio.filename,
-                                                        audio.audio?.duration ?? audio.info?.duration))
+                let file = RemoteFile(media: Media(audio.source), name: audio.filename, mimeType: audio.info?.mimetype ?? "audio/ogg")
+                if audio.voice != nil {
+                    content = .voice(file, duration: audio.audio?.duration ?? audio.info?.duration ?? 0,
+                                     waveform: audio.audio?.waveform.map { min(Float($0) / 1024, 1) } ?? [])
+                } else {
+                    content = .file(file, size: audio.info?.size.map { Int($0) }, caption: audio.caption)
+                }
             case .file(let file):
-                content = .attachment(symbol: "doc", title: file.filename)
+                content = .file(RemoteFile(media: Media(file.source), name: file.filename,
+                                           mimeType: file.info?.mimetype ?? "application/octet-stream"),
+                                size: file.info?.size.map { Int($0) }, caption: file.caption)
             case .location:
                 content = .attachment(symbol: "mappin.and.ellipse", title: "Location")
             case .notice where Network.isBridgeBot(event.sender):
@@ -129,11 +145,6 @@ extension Message {
         }
     }
 
-    private static func title(_ name: String, _ duration: TimeInterval?) -> String {
-        guard let duration, duration > 0 else { return name }
-        return "\(name) · \(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)))"
-    }
-
     private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
     static func linked(_ text: String) -> AttributedString {
@@ -158,6 +169,11 @@ extension ProfileDetails {
             (nil, nil)
         }
     }
+}
+
+extension TimeInterval {
+    /// "0:18"
+    var clock: String { Duration.seconds(self).formatted(.time(pattern: .minuteSecond)) }
 }
 
 /// One row of a conversation, oldest first.

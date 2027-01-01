@@ -56,16 +56,20 @@ def picture(top, bottom, width=480, height=480):
             + chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b""))
 
 
-def upload(token, data):
-    request = urllib.request.Request("http://localhost:8008/_matrix/media/v3/upload?filename=picture.png", method="POST",
-                                     data=data, headers={"Content-Type": "image/png", "Authorization": f"Bearer {token}"})
+def upload(token, data, mimetype="image/png"):
+    request = urllib.request.Request("http://localhost:8008/_matrix/media/v3/upload", method="POST",
+                                     data=data, headers={"Content-Type": mimetype, "Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(request) as response:
         return json.load(response)["content_uri"]
 
 
 # What the bridges announce about each chat (shortened).
 FEATURES = {"reply": 2, "reaction": 2, "reaction_count": 1, "edit": 2, "edit_max_age": 900,
-            "delete": 2, "delete_max_age": 172800, "max_text_length": 1000}
+            "delete": 2, "delete_max_age": 172800, "max_text_length": 1000,
+            "file": {"m.image": {"mime_types": {"image/jpeg": 2, "image/png": 2}, "caption": 2, "max_size": 16777216},
+                     "m.video": {"mime_types": {"video/mp4": 2}, "caption": 2, "max_size": 16777216},
+                     "m.file": {"mime_types": {"*/*": 2}, "caption": 2, "max_size": 1000000},
+                     "org.matrix.msc3245.voice": {"mime_types": {"audio/ogg; codecs=opus": 2}, "caption": -1}}}
 
 
 def chat(owner, members, messages, name=None, is_portal=True):
@@ -106,6 +110,18 @@ photo = {"msgtype": "m.image", "body": "lake.png",
          "url": upload(tokens["whatsapp_1"], picture((120, 180, 240), (20, 90, 80), 800, 600)),
          "info": {"w": 800, "h": 600, "mimetype": "image/png"}}
 
+media = pathlib.Path(__file__).parent.parent / "Tests/Media"
+studio = tokens["instagram_1"]
+video = {"msgtype": "m.video", "body": "video.mp4", "url": upload(studio, (media / "video.mp4").read_bytes(), "video/mp4"),
+         "info": {"w": 640, "h": 360, "duration": 3000, "mimetype": "video/mp4",
+                  "thumbnail_url": upload(studio, picture((120, 180, 240), (20, 90, 80), 640, 360))}}
+voice = {"msgtype": "m.audio", "body": "voice.ogg", "url": upload(studio, (media / "voice.ogg").read_bytes(), "audio/ogg"),
+         "info": {"duration": 4000, "mimetype": "audio/ogg; codecs=opus"}, "org.matrix.msc3245.voice": {},
+         "org.matrix.msc1767.audio": {"duration": 4000, "waveform": [abs(n * 37 % 200 - 100) * 10 for n in range(60)]}}
+document = b"Opening hours: 9 to 18\n"
+text_file = {"msgtype": "m.file", "body": "opening-hours.txt", "url": upload(studio, document, "text/plain"),
+             "info": {"size": len(document), "mimetype": "text/plain"}}
+
 # Only the bot and the user: this is where a bridge is managed, not a conversation.
 chat("whatsappbot", [], [("whatsappbot", "You're logged in")], is_portal=False)
 chat("whatsappbot", ["whatsapp_3"], [("whatsapp_3", f"Message number {n}") for n in range(1, 121)])
@@ -114,7 +130,8 @@ chat("whatsappbot", ["whatsapp_2"], [("whatsapp_2", "Are you there?")])
 chat("messengerbot", ["messenger_1", "messenger_2"],
      [("messenger_1", "Who's driving on Saturday?"), ("messenger_2", "Not me, my car is in the garage"),
       ("messenger_2", "But I can bring lunch"), ("demo", "I can")], name="Weekend hike")
-chat("instagrambot", ["instagram_1"], [("instagram_1", "Thanks for the photos")])
+chat("instagrambot", ["instagram_1"],
+     [("instagram_1", video), ("instagram_1", voice), ("instagram_1", text_file), ("instagram_1", "Thanks for the photos")])
 chat("whatsappbot", ["whatsapp_1"],
      [("whatsapp_1", "Still up for a hike on Sunday?"), ("demo", "Absolutely. Where to?"), ("whatsapp_1", photo),
       ("whatsapp_1", "Found this lake near the trail."), ("demo", "Wow. Can we get there by train?"),

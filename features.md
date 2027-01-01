@@ -33,6 +33,13 @@ App
 - Light and dark mode, large text and VoiceOver labels
 - Pip name and icon
 
+### Built, still being tested ([PR 5](https://github.com/HugoGaquere/unibox/pull/5))
+- Send photos, videos and files, with a preview and captions where the network allows them
+- Take a photo and send it
+- Files a network would refuse are stopped before sending, with the reason
+- Play voice messages, and record your own with a preview before sending
+- Open videos and files inside the app
+
 ---
 
 ## First version: still to build

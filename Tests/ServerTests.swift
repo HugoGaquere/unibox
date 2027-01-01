@@ -130,6 +130,58 @@ final class ServerTests: XCTestCase {
         for account in [account, leaAccount] { await account.signOut() }
     }
 
+    func testPhotosFilesAndVoiceMessages() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let mine = try await open("Tom Weber", in: inbox)
+        let samAccount = try await signIn("sam")
+        let samInbox = try await Inbox(account: samAccount)
+        await samInbox.resume()
+        let direct = try await open("Sam", in: inbox)
+        let his = try await open("Demo", in: samInbox)
+        let loader = MediaLoader(client: samAccount.client)
+
+        // A bridged chat refuses what its network would drop, before anything is sent.
+        let large = URL.temporaryDirectory.appending(path: "large-\(UUID().uuidString).bin")
+        try Data(count: 1_000_001).write(to: large)
+        await mine.send([try Attachment.file(large)], caption: "")
+        XCTAssertNotNil(mine.errorMessage)
+
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).pngData { _ in }
+        let note = URL.temporaryDirectory.appending(path: "note.txt")
+        try Data("Buy bread".utf8).write(to: note)
+        await direct.send([try Attachment.image(picture), try Attachment.file(note)], caption: " Two things ")
+        XCTAssertNil(direct.errorMessage)
+        try await wait("photo and file received") { self.messages(his).suffix(2).map(\.content.kind) == ["image", "file"] }
+        guard case .image(_, let ratio, let caption) = messages(his).suffix(2).first?.content,
+              case .file(let file, let size, nil) = messages(his).last?.content else { return XCTFail("Wrong content") }
+        XCTAssertEqual(ratio, 1.5, accuracy: 0.01)
+        XCTAssertEqual(caption, "Two things")
+        XCTAssertEqual(size, 9)
+        let downloaded = try await loader.download(file)
+        XCTAssertEqual(downloaded.lastPathComponent, "note.txt")
+        XCTAssertEqual(try String(contentsOf: downloaded, encoding: .utf8), "Buy bread")
+
+        let source = try XCTUnwrap(Bundle(for: ServerTests.self).url(forResource: "voice", withExtension: "ogg"))
+        let recording = URL.temporaryDirectory.appending(path: "voice-\(UUID().uuidString).ogg")
+        try FileManager.default.copyItem(at: source, to: recording)
+        let isSent = await direct.send(VoiceRecorder.Recording(url: recording, mimeType: "audio/ogg; codecs=opus", duration: 4,
+                                                               waveform: [0, 0.5, 1]))
+        XCTAssertTrue(isSent)
+        try await wait("voice message received") { self.messages(his).last?.content.kind == "voice" }
+        guard case .voice(let voice, let duration, let waveform) = messages(his).last?.content else { return XCTFail("Wrong content") }
+        XCTAssertEqual(voice.mimeType, "audio/ogg; codecs=opus")
+        XCTAssertEqual(duration, 4, accuracy: 0.01)
+        XCTAssertEqual(waveform.count, 3)
+        XCTAssertEqual(try XCTUnwrap(waveform.last), 1, accuracy: 0.01)
+        let playable = try await loader.playable(voice)
+        XCTAssertEqual(playable.pathExtension, "caf")
+
+        for inbox in [inbox, samInbox] { await inbox.close() }
+        for account in [account, samAccount] { await account.signOut() }
+    }
+
     func testHistoryLoadsCompletely() async throws {
         let account = try await signIn()
         let inbox = try await Inbox(account: account)
@@ -167,4 +219,8 @@ final class ServerTests: XCTestCase {
         await inbox.close()
         await account.signOut()
     }
+}
+
+private extension Message.Content {
+    var kind: String { String(describing: self).prefix { $0 != "(" }.description }
 }

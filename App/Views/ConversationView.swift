@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 
 /// Opens a chat, then shows it.
@@ -75,6 +76,8 @@ private struct ConversationView: View {
     @State private var messageToDelete: Message?
     @State private var openedImage: Media?
     @Environment(\.mediaLoader) private var loader
+    @State private var openedFile: URL?
+    @State private var player = VoicePlayer()
     @FocusState private var isWriting: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -84,7 +87,9 @@ private struct ConversationView: View {
         } onReachOldest: {
             Task { await conversation.loadHistory() }
         } rowView: { row in
-            MessageRow(row: row, conversation: conversation, messageToDelete: $messageToDelete, openedImage: $openedImage)
+            MessageRow(row: row, conversation: conversation, messageToDelete: $messageToDelete, openedImage: $openedImage,
+                       openedFile: $openedFile)
+                .environment(player)
                 // Table cells don't inherit the environment, and they are reused for other rows.
                 .environment(\.mediaLoader, loader)
                 .id(row.id)
@@ -125,6 +130,9 @@ private struct ConversationView: View {
             Text(conversation.errorMessage ?? "")
         }
         .fullScreenCover(item: $openedImage) { ImageViewer(media: $0) }
+        .quickLookPreview($openedFile)
+        .environment(player)
+        .onDisappear { player.stop() }
     }
 
     private struct ReadTrigger: Equatable {
@@ -154,38 +162,27 @@ private struct Composer: View {
     @FocusState.Binding var isWriting: Bool
     let onSend: () -> Void
 
+    @State private var recorder = VoiceRecorder()
+    @State private var isSendingRecording = false
+    @State private var picked: PickedAttachments?
+    @Environment(VoicePlayer.self) private var player
+    @Environment(\.scenePhase) private var scenePhase
+
+    private struct PickedAttachments: Identifiable {
+        let id = UUID()
+        let items: [Attachment]
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             context
             if !isOnline {
                 Text("You're offline. Your draft is saved.").font(.footnote).foregroundStyle(Theme.secondary)
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message", text: $conversation.draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused($isWriting)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .frame(minHeight: 48)
-                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.rule))
-                    .accessibilityIdentifier("composer")
-                if !conversation.draft.isEmpty || conversation.mode.isEdit {
-                    Button {
-                        Task {
-                            await conversation.send()
-                            onSend()
-                        }
-                    } label: {
-                        Image(systemName: conversation.mode.isEdit ? "checkmark" : "arrow.up")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(Theme.onAction)
-                            .frame(width: 48, height: 48)
-                            .background(Theme.action, in: .circle)
-                    }
-                    .disabled(!conversation.canSend || !isOnline)
-                    .opacity(conversation.canSend && isOnline ? 1 : 0.4)
-                    .accessibilityLabel(conversation.mode.isEdit ? "Save" : "Send")
-                }
+            if recorder.state != .idle {
+                RecordingBar(recorder: recorder, canSend: isOnline && !isSendingRecording, onSend: sendRecording)
+            } else {
+                messageBox
             }
             if let remaining = conversation.remainingCharacters, remaining < 100 {
                 Text(remaining >= 0 ? "\(remaining) characters left" : "\(-remaining) characters too long for \(conversation.chat.network.title)")
@@ -196,6 +193,83 @@ private struct Composer: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Theme.conversation)
+        .sheet(item: $picked) { picked in
+            AttachmentPreview(chat: conversation.chat, rules: conversation.rules, isOnline: isOnline, onSend: { items, caption in
+                Task { await conversation.send(items, caption: caption) }
+                onSend()
+            }, attachments: picked.items)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: recorder.state)
+        .onChange(of: scenePhase) { _, phase in if phase == .background { recorder.stop() } }
+        .onDisappear { recorder.discard() }
+    }
+
+    private func record() {
+        player.stop()
+        isWriting = false
+        Task {
+            do { try await recorder.start(conversation.rules.voiceFormat) } catch { conversation.errorMessage = friendlyMessage(for: error) }
+        }
+    }
+
+    private func sendRecording() {
+        guard !isSendingRecording else { return }
+        isSendingRecording = true
+        Task {
+            do {
+                let recording = try recorder.finish()
+                if await conversation.send(recording) {
+                    recorder.discard()
+                    try? FileManager.default.removeItem(at: recording.url)
+                    onSend()
+                }
+            } catch {
+                conversation.errorMessage = friendlyMessage(for: error)
+            }
+            isSendingRecording = false
+        }
+    }
+
+    private var messageBox: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            if !conversation.mode.isEdit {
+                AttachmentButton(rules: conversation.rules) { picked = PickedAttachments(items: $0) }
+                    onError: { conversation.errorMessage = friendlyMessage(for: $0) }
+            }
+            TextField("Message", text: $conversation.draft, axis: .vertical)
+                .lineLimit(1...6)
+                .focused($isWriting)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .frame(minHeight: 48)
+                .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.rule))
+                .accessibilityIdentifier("composer")
+            if !conversation.draft.isEmpty || conversation.mode.isEdit {
+                Button {
+                    Task {
+                        await conversation.send()
+                        onSend()
+                    }
+                } label: {
+                    Image(systemName: conversation.mode.isEdit ? "checkmark" : "arrow.up")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Theme.onAction)
+                        .frame(width: 48, height: 48)
+                        .background(Theme.action, in: .circle)
+                }
+                .disabled(!conversation.canSend || !isOnline)
+                .opacity(conversation.canSend && isOnline ? 1 : 0.4)
+                .accessibilityLabel(conversation.mode.isEdit ? "Save" : "Send")
+            } else if conversation.rules.canSend(ChatRules.voice) {
+                Button(action: record) {
+                    Image(systemName: "mic").font(.title3).foregroundStyle(Theme.label)
+                        .frame(width: 48, height: 48)
+                        .overlay(Circle().strokeBorder(Theme.rule))
+                        .contentShape(.circle)
+                }
+                .accessibilityLabel("Record voice message")
+            }
+        }
     }
 
     @ViewBuilder private var context: some View {

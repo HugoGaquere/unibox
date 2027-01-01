@@ -108,6 +108,26 @@ final class UniboxUITests: XCTestCase {
         capture("sign-in")
     }
 
+    func testMedia() throws {
+        try launch()
+        chat("Studio Nord").tap()
+        XCTAssertTrue(app.buttons["Play video"].waitForExistence(timeout: 20))
+        capture("media")
+        app.buttons["Play voice message"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
+        capture("voice-playing")
+        XCTAssertTrue(app.buttons["Play voice message"].waitForExistence(timeout: 10))
+
+        text(containing: "opening-hours.txt").firstMatch.tap()
+        XCTAssertTrue(text(containing: "Opening hours: 9 to 18").waitForExistence(timeout: 20))
+        capture("file")
+        app.buttons["Done"].firstMatch.tap()
+
+        app.buttons["Add photos or files"].tap()
+        XCTAssertTrue(app.buttons["Photos and videos"].waitForExistence(timeout: 5))
+        capture("attach-menu")
+    }
+
     func testLargeText() throws {
         try launch(textSize: "UICTContentSizeCategoryAccessibilityXL")
         capture("inbox-large-text")

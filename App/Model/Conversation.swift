@@ -118,6 +118,68 @@ final class Conversation {
         }
     }
 
+    /// Sends files in order. The caption goes with the first one.
+    func send(_ attachments: [Attachment], caption: String) async {
+        let caption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        await attempt {
+            for (index, attachment) in attachments.enumerated() {
+                if let problem = self.rules.problem(messageType: attachment.messageType, mimeType: attachment.mimeType,
+                                                    size: attachment.size, network: self.chat.network) {
+                    throw ActionError(problem)
+                }
+                let parameters = self.upload(attachment.url, caption: index == 0 && !caption.isEmpty ? caption : nil)
+                let (width, height) = (UInt64(attachment.pixelSize.width), UInt64(attachment.pixelSize.height))
+                let handle: SendAttachmentJoinHandle
+                switch attachment.kind {
+                case .image:
+                    handle = try self.timeline.sendImage(params: parameters, thumbnailSource: nil, imageInfo: ImageInfo(
+                        height: height, width: width, mimetype: attachment.mimeType, size: UInt64(attachment.size),
+                        thumbnailInfo: nil, thumbnailSource: nil, blurhash: nil, isAnimated: attachment.mimeType == "image/gif"))
+                case .video:
+                    let thumbnail = attachment.preview?.jpegData(compressionQuality: 0.7)
+                    let size = attachment.preview?.size ?? .zero
+                    handle = try self.timeline.sendVideo(
+                        params: parameters, thumbnailSource: thumbnail.map { .data(bytes: $0, filename: "thumbnail.jpg") },
+                        videoInfo: VideoInfo(
+                            duration: attachment.duration, height: height, width: width, mimetype: attachment.mimeType,
+                            size: UInt64(attachment.size),
+                            thumbnailInfo: thumbnail.map { ThumbnailInfo(height: UInt64(size.height), width: UInt64(size.width),
+                                                                         mimetype: "image/jpeg", size: UInt64($0.count)) },
+                            thumbnailSource: nil, blurhash: nil))
+                case .file:
+                    handle = try self.timeline.sendFile(params: parameters, fileInfo: FileInfo(
+                        mimetype: attachment.mimeType, size: UInt64(attachment.size), thumbnailInfo: nil, thumbnailSource: nil))
+                }
+                self.mode = .new
+                try await handle.join()
+                // The SDK keeps its own copy until the upload succeeds.
+                try? FileManager.default.removeItem(at: attachment.url)
+            }
+        }
+    }
+
+    /// Returns false when the recording wasn't accepted, so that it isn't thrown away.
+    func send(_ recording: VoiceRecorder.Recording) async -> Bool {
+        await attempt {
+            let size = (try? recording.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if let problem = self.rules.problem(messageType: ChatRules.voice, mimeType: recording.mimeType, size: size,
+                                                network: self.chat.network) { throw ActionError(problem) }
+            let handle = try self.timeline.sendVoiceMessage(
+                params: self.upload(recording.url, caption: nil),
+                audioInfo: AudioInfo(duration: recording.duration, size: UInt64(size), mimetype: recording.mimeType),
+                waveform: recording.waveform)
+            self.mode = .new
+            try await handle.join()
+        }
+    }
+
+    private func upload(_ url: URL, caption: String?) -> UploadParameters {
+        var replyTo: String?
+        if case .reply(let message) = mode { replyTo = message.eventId }
+        return UploadParameters(source: .file(filename: url.path), caption: caption, formattedCaption: nil, mentions: nil,
+                                inReplyTo: replyTo)
+    }
+
     func reply(to message: Message) {
         cancelEdit()
         mode = .reply(message)
@@ -166,8 +228,15 @@ final class Conversation {
         await attempt { _ = try await self.timeline.abortSend(itemId: message.reference, target: .event) }
     }
 
-    private func attempt(_ action: () async throws -> Void) async {
-        do { try await action() } catch { errorMessage = friendlyMessage(for: error) }
+    @discardableResult
+    private func attempt(_ action: () async throws -> Void) async -> Bool {
+        do {
+            try await action()
+            return true
+        } catch {
+            errorMessage = friendlyMessage(for: error)
+            return false
+        }
     }
 
     // MARK: - Drafts

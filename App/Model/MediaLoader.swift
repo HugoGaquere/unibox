@@ -22,6 +22,13 @@ struct Media: Hashable {
     }
 }
 
+/// A file on the Matrix server that can be downloaded and opened.
+struct RemoteFile: Hashable {
+    let media: Media
+    let name: String
+    let mimeType: String
+}
+
 /// Loads pictures and keeps recent ones in memory. The SDK keeps its own copy on disk.
 final class MediaLoader: @unchecked Sendable {
     private let client: Client
@@ -49,6 +56,35 @@ final class MediaLoader: @unchecked Sendable {
         guard let data, let image = await UIImage(data: data)?.byPreparingForDisplay() else { return nil }
         cache.setObject(image, forKey: key(media, size), cost: Int(image.size.width * image.size.height * 4))
         return image
+    }
+
+    /// Downloads a file, once, and returns where it is on this iPhone.
+    func download(_ file: RemoteFile) async throws -> URL {
+        let id = file.media.url.split(separator: "/").last.map(String.init) ?? UUID().uuidString
+        let folder = URL.cachesDirectory.appending(path: "Downloads/\(id)")
+        let name = file.name.replacingOccurrences(of: "/", with: "-")
+        let target = folder.appending(path: name.isEmpty ? "file" : name)
+        if FileManager.default.fileExists(atPath: target.path) { return target }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let handle = try await client.getMediaFile(mediaSource: file.media.source(), filename: file.name, mimeType: file.mimeType,
+                                                   useCache: true, tempDir: nil, progressWatcher: nil)
+        guard try handle.persist(path: target.path) else { throw ActionError("The file couldn't be saved.") }
+        return target
+    }
+
+    /// A voice message in a format the iPhone can play.
+    func playable(_ file: RemoteFile) async throws -> URL {
+        let url = try await download(file)
+        guard let start = try FileHandle(forReadingFrom: url).read(upToCount: 4), start.elementsEqual("OggS".utf8) else { return url }
+        let converted = url.deletingLastPathComponent().appending(path: "voice.caf")
+        if !FileManager.default.fileExists(atPath: converted.path) {
+            try OggOpus.cafFile(fromOgg: Data(contentsOf: url), to: converted)
+        }
+        return converted
+    }
+
+    static func clearDownloads() {
+        try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "Downloads"))
     }
 
     private func key(_ media: Media, _ size: Int?) -> NSString { "\(media.url)#\(size ?? 0)" as NSString }
