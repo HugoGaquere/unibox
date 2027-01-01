@@ -14,10 +14,10 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
 
 jobs:
-  # Everything runs on one Mac, because GitHub sometimes takes ten minutes to hand one out. The app comes first, so
-  # a pull request can be tried on a phone while the tests run. `main` only releases what passed.
-  build:
-    runs-on: macos-26
+  # The app is built on an Intel Mac. Those are separate from the Apple silicon ones the tests need, which GitHub
+  # sometimes can't provide for a long time, so a pull request can be tried on a phone without waiting for them.
+  app:
+    runs-on: macos-26-intel
     timeout-minutes: 45
     permissions:
       contents: write
@@ -31,11 +31,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Both take minutes, mostly waiting, so they start while the app builds.
-      - name: Start the simulator and the test Matrix server in the background
-        run: |
-          nohup xcrun simctl boot "iPhone 17" > "$RUNNER_TEMP/simulator.log" 2>&1 &
-          nohup sh -c 'ci/start_synapse.sh "$RUNNER_TEMP/synapse" && touch "$RUNNER_TEMP/server.ready"' > "$RUNNER_TEMP/server.log" 2>&1 &
       - run: brew install xcodegen && xcodegen generate
       - name: Build for iPhone, unsigned
         run: |
@@ -59,6 +54,26 @@ jobs:
         run: |
           gh release create "$PR_TAG" Pip.ipa --prerelease --target "$SHA" \
             --title "Pip $VERSION (pull request ${{ github.event.number }})" --notes "$NOTES Not tested yet."
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: Pip.ipa
+          compression-level: 0
+
+  # The Matrix SDK has no simulator version for Intel.
+  test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Both take minutes, mostly waiting, so they start while the app builds.
+      - name: Start the simulator and the test Matrix server in the background
+        run: |
+          nohup xcrun simctl boot "iPhone 17" > "$RUNNER_TEMP/simulator.log" 2>&1 &
+          nohup sh -c 'ci/start_synapse.sh "$RUNNER_TEMP/synapse" && touch "$RUNNER_TEMP/server.ready"' > "$RUNNER_TEMP/server.log" 2>&1 &
+      - run: brew install xcodegen && xcodegen generate
       - name: Build the tests
         run: |
           set -o pipefail
@@ -95,13 +110,34 @@ jobs:
           name: screenshots
           path: screenshots
           if-no-files-found: ignore
+
+  # Marks the pull request build with the result, and releases `main` only when everything passed.
+  finish:
+    needs: [app, test]
+    if: always() && needs.app.result == 'success' && needs.test.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      PR_TAG: v0.2.${{ github.run_number }}-pr${{ github.event.number }}
+      CAN_PUBLISH_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+      NOTES: Unsigned build. Sign it with your own certificate, for example in Feather.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
       - name: Record the test result on the pull request build
-        if: always() && env.CAN_PUBLISH_PR == 'true' && steps.test.outcome != 'skipped'
+        if: env.CAN_PUBLISH_PR == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$PR_TAG" --notes "$NOTES ${{ steps.test.outcome == 'success' && 'All tests passed.' || 'Some tests failed.' }}"
+        run: gh release edit "$PR_TAG" --notes "$NOTES ${{ needs.test.result == 'success' && 'All tests passed.' || 'Some tests failed.' }}"
       - name: Publish release
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && needs.test.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
