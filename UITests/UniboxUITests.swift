@@ -70,10 +70,17 @@ final class UniboxUITests: XCTestCase {
         let table = app.tables["messages"]
         XCTAssertTrue(table.waitForExistence(timeout: 20))
         capture("long-chat")
-        for _ in 0..<25 where !text(containing: "Message number 1,").exists { table.swipeDown(velocity: .fast) }
-        XCTAssertTrue(text(containing: "Message number 1,").waitForExistence(timeout: 5))
+        // Rows exist for VoiceOver before they are on screen, so check that they can be touched.
+        let first = text(containing: "Message number 1,")
+        for _ in 0..<30 where !(first.exists && first.isHittable) { table.swipeDown(velocity: .fast) }
+        XCTAssertTrue(first.isHittable)
+        capture("oldest-messages")
         app.buttons["Latest messages"].tap()
-        XCTAssertTrue(text(containing: "Message number 120,").waitForExistence(timeout: 10))
+        let latest = text(containing: "Message number 120,")
+        XCTAssertTrue(latest.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(latest.isHittable)
+        XCTAssertFalse(app.buttons["Latest messages"].exists)
     }
 
     func testOtherScreens() throws {
@@ -93,7 +100,10 @@ final class UniboxUITests: XCTestCase {
         capture("settings")
         app.buttons["Close"].tap()
 
+        // A running app doesn't always follow the change.
+        app.terminate()
         XCUIDevice.shared.appearance = .dark
+        try launch()
         capture("inbox-dark")
         chat("Alice Martin").tap()
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
