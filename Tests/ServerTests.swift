@@ -216,20 +216,15 @@ final class ServerTests: XCTestCase {
         await inbox.resume()
         let mine = try await open("Lea Petit", in: inbox)
         let leaAccount = try await signIn("whatsapp_2")
-        let leaInbox = try await Inbox(account: leaAccount)
-        await leaInbox.resume()
-        let hers = try await open("Demo", in: leaInbox)
-
         var typing: [String] = []
         let task = Task { for await names in inbox.typing(in: mine.chat.id) { typing = names } }
-        let room = try XCTUnwrap(try leaAccount.client.getRoom(roomId: hers.chat.id))
-        try await room.typingNotice(isTyping: true)
+        try await setTyping(true, leaAccount, in: mine.chat.id)
         try await wait("typing") { typing == ["Lea Petit"] }
-        try await room.typingNotice(isTyping: false)
+        try await setTyping(false, leaAccount, in: mine.chat.id)
         try await wait("typing stopped") { typing.isEmpty }
         task.cancel()
 
-        for inbox in [inbox, leaInbox] { await inbox.close() }
+        await inbox.close()
         for account in [account, leaAccount] { await account.signOut() }
     }
 
@@ -316,6 +311,19 @@ final class ServerTests: XCTestCase {
 
         for inbox in [inbox, chloeInbox] { await inbox.close() }
         for account in [account, chloeAccount] { await account.signOut() }
+    }
+
+    /// Asks the server directly: tests can't link the SDK's own types, and the app doesn't send this.
+    private func setTyping(_ isTyping: Bool, _ account: MatrixAccount, in chatId: String) async throws {
+        func escaped(_ id: String) -> String { id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id }
+        let base = account.stored.homeserverUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let path = "/_matrix/client/v3/rooms/\(escaped(chatId))/typing/\(escaped(account.stored.userId))"
+        var request = URLRequest(url: try XCTUnwrap(URL(string: base + path)))
+        request.httpMethod = "PUT"
+        request.setValue("Bearer \(account.stored.accessToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = Data(#"{"typing": \#(isTyping), "timeout": 30000}"#.utf8)
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
 
     func testSearchFindsAndOpensOldMessages() async throws {
