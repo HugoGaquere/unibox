@@ -193,10 +193,17 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(kind("He said: State update for demo: `BAD_CREDENTIALS`"), nil)
     }
 
+    func testSearchNeedsEveryWordAndIgnoresPunctuation() {
+        XCTAssertEqual(MessageSearch.query("Number 17"), "+body:[number TO number\u{2FA1D}] +body:[17 TO 17\u{2FA1D}]")
+        XCTAssertEqual(MessageSearch.words(in: " Don't: \"Café\" a/b 👍 "), ["don", "t", "café", "a", "b"])
+        XCTAssertEqual(MessageSearch.query("?!"), "")
+    }
+
     func testSearchHighlights() {
         let text = highlighted("Café, cafe", "cafe")
         XCTAssertEqual(text.runs.filter { $0.backgroundColor != nil }.map { String(text[$0.range].characters) }, ["Café", "cafe"])
         XCTAssertEqual(excerpt("short hiking club", around: "club"), "short hiking club")
+        XCTAssertEqual(highlighted("Near the lake", "lak near").runs.filter { $0.backgroundColor != nil }.count, 2)
         let long = String(repeating: "word ", count: 40) + "needle at the end"
         XCTAssertTrue(excerpt(long, around: "needle").hasPrefix("…"))
         XCTAssertTrue(excerpt(long, around: "needle").hasSuffix("needle at the end"))

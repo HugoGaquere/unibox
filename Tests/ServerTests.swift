@@ -254,6 +254,9 @@ final class ServerTests: XCTestCase {
         XCTAssertFalse(inbox.search.hasFailed)
         let hit = try XCTUnwrap(inbox.search.hits.first { $0.text == "Message number 17" })
         XCTAssertEqual(hit.chatId, chat.chat.id)
+        XCTAssertFalse(inbox.search.hits.contains { $0.text == "Message number 120" })
+        await inbox.search.search("trai: \"lak")
+        try await wait("the start of words") { inbox.search.hits.contains { $0.text == "Found this lake near the trail." } }
         await inbox.search.search("")
         try await wait("cleared results") { inbox.search.hits.isEmpty }
 

@@ -37,13 +37,27 @@ final class MessageSearch {
         isSearching = !text.isEmpty
         if handle == nil { await observe() }
         do {
-            try await service.setQuery(query: text)
+            try await service.setQuery(query: Self.query(text))
         } catch {
             // Typing the next letter replaces the search in progress.
             guard !Task.isCancelled else { return }
             hasFailed = !text.isEmpty
         }
         if !Task.isCancelled { isSearching = false }
+    }
+
+    /// Messages must contain every word, or a word that starts with it. Left to itself, the index takes punctuation for
+    /// commands and accepts messages with any one of the words.
+    nonisolated static func query(_ text: String) -> String {
+        // It only knows ranges of words, so this asks for the word up to the same word followed by a very late letter.
+        words(in: text).map { "+body:[\($0) TO \($0)\u{2FA1D}]" }.joined(separator: " ")
+    }
+
+    /// Splits text the way the index does.
+    nonisolated static func words(in text: String) -> [String] {
+        text.lowercased().precomposedStringWithCanonicalMapping.unicodeScalars
+            .split { !$0.properties.isAlphabetic && $0.properties.numericType == nil }
+            .map { String(String.UnicodeScalarView($0)) }
     }
 
     func loadMore() async { try? await service.paginate() }
