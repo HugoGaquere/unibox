@@ -1,5 +1,9 @@
 """Fills the throwaway CI server with chats shaped like the ones mautrix bridges create."""
+import hashlib
+import hmac
 import json
+import pathlib
+import re
 import struct
 import time
 import urllib.parse
@@ -15,6 +19,19 @@ def call(method, path, token=None, body=None):
         headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
     with urllib.request.urlopen(request) as response:
         return json.load(response)
+
+
+def register(user):
+    """Uses the secret in the server's own settings, which the start script leaves in this folder."""
+    secret = re.search(r'^registration_shared_secret: "?([^"\n]+)', pathlib.Path("homeserver.yaml").read_text(), re.M)[1]
+    admin = "http://localhost:8008/_synapse/admin/v1/register"
+    with urllib.request.urlopen(admin) as response:
+        nonce = json.load(response)["nonce"]
+    fields = [nonce, user, f"{user}-password", "notadmin"]
+    body = {"nonce": nonce, "username": user, "password": f"{user}-password", "admin": False,
+            "mac": hmac.new(secret.encode(), "\0".join(fields).encode(), hashlib.sha1).hexdigest()}
+    request = urllib.request.Request(admin, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(request).close()
 
 
 def login(user):
@@ -76,6 +93,8 @@ names = {"demo": "Demo", "sam": "Sam", "whatsapp_1": "Alice Martin", "whatsapp_2
          "instagrambot": "Instagram bridge bot", "messengerbot": "Messenger bridge bot"}
 colours = {"whatsapp_1": ((255, 170, 120), (200, 70, 90)), "instagram_1": ((120, 190, 255), (60, 80, 190)),
            "messenger_1": ((150, 220, 170), (40, 130, 110)), "messenger_2": ((250, 210, 120), (210, 130, 50))}
+for user in names:
+    register(user)
 tokens = {user: login(user) for user in names}
 for user, name in names.items():
     profile = f"/profile/{urllib.parse.quote(mxid(user))}"

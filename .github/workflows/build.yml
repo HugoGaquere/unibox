@@ -14,18 +14,17 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
 
 jobs:
-  # Unit and interface tests run side by side, each on its own Mac with its own server.
+  # One Mac for all tests: GitHub sometimes takes ten minutes to hand out each Mac.
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [UniboxTests, UniboxUITests]
     runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - name: Start the test Matrix server in the background
-        run: nohup ci/start_synapse.sh "$RUNNER_TEMP/synapse" > "$RUNNER_TEMP/server.log" 2>&1 && touch "$RUNNER_TEMP/server.ready" &
+      # Both take minutes, mostly waiting, so they start while the app builds.
+      - name: Start the simulator and the test Matrix server in the background
+        run: |
+          nohup xcrun simctl boot "iPhone 17" > "$RUNNER_TEMP/simulator.log" 2>&1 &
+          nohup sh -c 'ci/start_synapse.sh "$RUNNER_TEMP/synapse" && touch "$RUNNER_TEMP/server.ready"' > "$RUNNER_TEMP/server.log" 2>&1 &
       - run: brew install xcodegen && xcodegen generate
       - name: Build
         run: |
@@ -43,9 +42,9 @@ jobs:
         run: |
           xcodebuild test-without-building -project Unibox.xcodeproj -scheme Unibox \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
-            -parallel-testing-enabled NO -only-testing:${{ matrix.suite }} -resultBundlePath results.xcresult
+            -parallel-testing-enabled NO -collect-test-diagnostics never -resultBundlePath results.xcresult
       - name: Collect screenshots
-        if: always() && matrix.suite == 'UniboxUITests'
+        if: always()
         run: |
           xcrun xcresulttool export attachments --path results.xcresult --output-path exported
           python3 - <<'PY'
@@ -57,7 +56,7 @@ jobs:
                   shutil.copy(pathlib.Path("exported", item["exportedFileName"]), target / name)
           PY
       - uses: actions/upload-artifact@v7
-        if: always() && matrix.suite == 'UniboxUITests'
+        if: always()
         with:
           name: screenshots
           path: screenshots

@@ -101,6 +101,7 @@ final class UniboxUITests: XCTestCase {
     }
 
     func testSignInScreen() {
+        app.launchEnvironment = ["UNIBOX_DEMO_SIGNED_OUT": "1"]
         app.launch()
         XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Sign in"].isEnabled)

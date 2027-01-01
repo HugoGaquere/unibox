@@ -20,6 +20,7 @@ final class AppModel {
         #if DEBUG
         // Lets CI open the real inbox for a screenshot. Not compiled into the app you install.
         let environment = ProcessInfo.processInfo.environment
+        if environment["UNIBOX_DEMO_SIGNED_OUT"] != nil { SessionStore.clear() }
         if let server = environment["UNIBOX_DEMO_SERVER"], let user = environment["UNIBOX_DEMO_USER"],
            let password = environment["UNIBOX_DEMO_PASSWORD"] {
             do { try await signIn(server: server, username: user, password: password) }
