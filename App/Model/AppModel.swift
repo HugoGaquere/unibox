@@ -72,7 +72,7 @@ final class AppModel {
     }
 
     private func open(_ account: MatrixAccount) async throws {
-        let inbox = try await Inbox(client: account.client)
+        let inbox = try await Inbox(account: account)
         phase = .signedIn(account, inbox)
         await inbox.resume()
     }

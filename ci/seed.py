@@ -1,8 +1,10 @@
 """Fills the throwaway CI server with chats shaped like the ones mautrix bridges create."""
 import json
+import struct
 import time
 import urllib.parse
 import urllib.request
+import zlib
 
 BASE = "http://localhost:8008/_matrix/client/v3"
 
@@ -25,33 +27,77 @@ def mxid(user):
     return f"@{user}:localhost"
 
 
-def chat(owner, members, messages, name=None):
+def picture(top, bottom, width=480, height=480):
+    """A plain vertical gradient, as PNG bytes."""
+    rows = bytearray()
+    for y in range(height):
+        pixel = bytes(int(a + (b - a) * y / height) for a, b in zip(top, bottom))
+        rows += b"\0" + pixel * width
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b""))
+
+
+def upload(token, data):
+    request = urllib.request.Request("http://localhost:8008/_matrix/media/v3/upload?filename=picture.png", method="POST",
+                                     data=data, headers={"Content-Type": "image/png", "Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)["content_uri"]
+
+
+# What the bridges announce about each chat (shortened).
+FEATURES = {"reply": 2, "reaction": 2, "reaction_count": 1, "edit": 2, "edit_max_age": 900,
+            "delete": 2, "delete_max_age": 172800, "max_text_length": 1000}
+
+
+def chat(owner, members, messages, name=None, is_portal=True):
     """`owner` creates the chat (the bridge bot, or a person), everyone joins, then messages are sent."""
     everyone = [*members, "demo"]
     body = {"preset": "private_chat", "invite": [mxid(u) for u in everyone], "is_direct": name is None}
     if name:
         body["name"] = name
-    if owner.endswith("bot"):
+    if owner.endswith("bot") and is_portal:
         body["initial_state"] = [{"type": "io.element.functional_members", "state_key": "",
-                                  "content": {"service_members": [mxid(owner)]}}]
+                                  "content": {"service_members": [mxid(owner)]}},
+                                 {"type": "com.beeper.room_features", "state_key": "", "content": FEATURES}]
     room = urllib.parse.quote(call("POST", "/createRoom", tokens[owner], body)["room_id"])
     for user in everyone:
         call("POST", f"/join/{room}", tokens[user])
-    for index, (sender, text) in enumerate(messages):
-        call("PUT", f"/rooms/{room}/send/m.room.message/{time.time_ns()}-{index}", tokens[sender],
-             {"msgtype": "m.text", "body": text})
+    for index, (sender, content) in enumerate(messages):
+        if isinstance(content, str):
+            content = {"msgtype": "m.text", "body": content}
+        call("PUT", f"/rooms/{room}/send/m.room.message/{time.time_ns()}-{index}", tokens[sender], content)
 
 
-names = {"demo": "Demo", "sam": "Sam", "whatsapp_1": "Alice Martin", "instagram_1": "Studio Nord",
+names = {"demo": "Demo", "sam": "Sam", "whatsapp_1": "Alice Martin", "whatsapp_2": "Lea Petit",
+         "whatsapp_3": "Tom Weber", "instagram_1": "Studio Nord",
          "messenger_1": "Chloe", "messenger_2": "Marc", "whatsappbot": "WhatsApp bridge bot",
          "instagrambot": "Instagram bridge bot", "messengerbot": "Messenger bridge bot"}
+colours = {"whatsapp_1": ((255, 170, 120), (200, 70, 90)), "instagram_1": ((120, 190, 255), (60, 80, 190)),
+           "messenger_1": ((150, 220, 170), (40, 130, 110)), "messenger_2": ((250, 210, 120), (210, 130, 50))}
 tokens = {user: login(user) for user in names}
 for user, name in names.items():
-    call("PUT", f"/profile/{urllib.parse.quote(mxid(user))}/displayname", tokens[user], {"displayname": name})
+    profile = f"/profile/{urllib.parse.quote(mxid(user))}"
+    call("PUT", f"{profile}/displayname", tokens[user], {"displayname": name})
+    if user in colours:
+        call("PUT", f"{profile}/avatar_url", tokens[user], {"avatar_url": upload(tokens[user], picture(*colours[user]))})
 
+photo = {"msgtype": "m.image", "body": "lake.png",
+         "url": upload(tokens["whatsapp_1"], picture((120, 180, 240), (20, 90, 80), 800, 600)),
+         "info": {"w": 800, "h": 600, "mimetype": "image/png"}}
+
+# Only the bot and the user: this is where a bridge is managed, not a conversation.
+chat("whatsappbot", [], [("whatsappbot", "You're logged in")], is_portal=False)
+chat("whatsappbot", ["whatsapp_3"], [("whatsapp_3", f"Message number {n}") for n in range(1, 121)])
 chat("sam", [], [("sam", "The new server is up")])
+chat("whatsappbot", ["whatsapp_2"], [("whatsapp_2", "Are you there?")])
 chat("messengerbot", ["messenger_1", "messenger_2"],
-     [("messenger_1", "Who's driving on Saturday?"), ("demo", "I can")], name="Weekend hike")
+     [("messenger_1", "Who's driving on Saturday?"), ("messenger_2", "Not me, my car is in the garage"),
+      ("messenger_2", "But I can bring lunch"), ("demo", "I can")], name="Weekend hike")
 chat("instagrambot", ["instagram_1"], [("instagram_1", "Thanks for the photos")])
-chat("whatsappbot", ["whatsapp_1"], [("whatsapp_1", "Table's booked"), ("whatsapp_1", "See you at eight!")])
-print("Seeded 4 chats")
+chat("whatsappbot", ["whatsapp_1"],
+     [("whatsapp_1", "Still up for a hike on Sunday?"), ("demo", "Absolutely. Where to?"), ("whatsapp_1", photo),
+      ("whatsapp_1", "Found this lake near the trail."), ("demo", "Wow. Can we get there by train?"),
+      ("whatsapp_1", "Yes, there's one at eight: https://example.org/trains"), ("whatsapp_1", "See you at eight!")])
+print("Seeded 7 chats")

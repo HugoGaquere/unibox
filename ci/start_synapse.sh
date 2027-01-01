@@ -30,6 +30,7 @@ done
 curl -fsS http://localhost:8008/health || { tail -50 synapse.out; exit 1; }
 
 # Four at a time: each registration spends most of its time starting Python.
-printf '%s\n' demo sam whatsappbot whatsapp_1 instagrambot instagram_1 messengerbot messenger_1 messenger_2 |
+printf '%s\n' demo sam whatsappbot whatsapp_1 instagrambot instagram_1 messengerbot messenger_1 messenger_2 \
+  whatsapp_2 whatsapp_3 |
   xargs -P 4 -I{} venv/bin/register_new_matrix_user -c homeserver.yaml -u {} -p {}-password --no-admin http://localhost:8008 >/dev/null
 python3 "$here/seed.py"

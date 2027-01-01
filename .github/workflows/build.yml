@@ -10,11 +10,16 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  VERSION: 0.1.${{ github.run_number }}
+  VERSION: 0.2.${{ github.run_number }}
   HOMEBREW_NO_AUTO_UPDATE: "1"
 
 jobs:
+  # Unit and interface tests run side by side, each on its own Mac with its own server.
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [UniboxTests, UniboxUITests]
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -38,24 +43,21 @@ jobs:
         run: |
           xcodebuild test-without-building -project Unibox.xcodeproj -scheme Unibox \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
-            -parallel-testing-enabled NO
-      - name: Take screenshots
-        env:
-          SIMCTL_CHILD_UNIBOX_DEMO_SERVER: http://localhost:8008
-          SIMCTL_CHILD_UNIBOX_DEMO_USER: demo
-          SIMCTL_CHILD_UNIBOX_DEMO_PASSWORD: demo-password
+            -parallel-testing-enabled NO -only-testing:${{ matrix.suite }} -resultBundlePath results.xcresult
+      - name: Collect screenshots
+        if: always() && matrix.suite == 'UniboxUITests'
         run: |
-          mkdir screenshots
-          xcrun simctl bootstatus 'iPhone 17' -b
-          xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/Unibox.app
-          env -u SIMCTL_CHILD_UNIBOX_DEMO_SERVER xcrun simctl launch booted io.github.hugogaquere.unibox
-          sleep 8 && xcrun simctl io booted screenshot screenshots/sign-in.png
-          xcrun simctl launch --terminate-running-process booted io.github.hugogaquere.unibox
-          sleep 12 && xcrun simctl io booted screenshot screenshots/inbox.png
-          xcrun simctl ui booted appearance dark
-          sleep 3 && xcrun simctl io booted screenshot screenshots/inbox-dark.png
+          xcrun xcresulttool export attachments --path results.xcresult --output-path exported
+          python3 - <<'PY'
+          import json, pathlib, re, shutil
+          target = pathlib.Path("screenshots"); target.mkdir()
+          for test in json.load(open("exported/manifest.json")):
+              for item in test["attachments"]:
+                  name = re.sub(r"_\d+_[0-9A-F-]{36}", "", item["suggestedHumanReadableName"])
+                  shutil.copy(pathlib.Path("exported", item["exportedFileName"]), target / name)
+          PY
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && matrix.suite == 'UniboxUITests'
         with:
           name: screenshots
           path: screenshots

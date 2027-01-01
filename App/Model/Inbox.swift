@@ -2,7 +2,7 @@ import Foundation
 import MatrixRustSDK
 import Observation
 
-/// The live chat list of a signed-in account.
+/// The live chat list of a signed-in account, and the actions on its chats.
 @MainActor
 @Observable
 final class Inbox {
@@ -12,6 +12,8 @@ final class Inbox {
     private(set) var hasLoaded = false
     private(set) var connection: Connection = .connecting
 
+    @ObservationIgnored let media: MediaLoader
+    @ObservationIgnored private let account: MatrixAccount
     @ObservationIgnored private let syncService: SyncService
     @ObservationIgnored private let roomList: RoomList
     @ObservationIgnored private var controller: RoomListDynamicEntriesController?
@@ -19,22 +21,30 @@ final class Inbox {
     @ObservationIgnored private var handles: [TaskHandle] = []
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
 
-    init(client: Client) async throws {
-        syncService = try await client.syncService().withOfflineMode().finish()
+    init(account: MatrixAccount) async throws {
+        self.account = account
+        media = MediaLoader(client: account.client)
+        // Unread counts only cover the messages that were synced, so ask for more than the latest one.
+        syncService = try await account.client.syncService().withOfflineMode().withRoomListTimelineLimit(limit: 20).finish()
         roomList = try await syncService.roomListService().allRooms()
         observeChats()
         observeConnection()
     }
 
-    /// Networks that have at least one chat, in a fixed order.
+    /// Networks to filter by, in a fixed order.
     var networks: [Network] {
-        let present = Set(chats.map(\.network))
+        let present = Set(chats.lazy.filter { !$0.isInvite && !$0.isBridgeChat }.map(\.network))
         return Network.allCases.filter(present.contains)
     }
 
+    var invites: [Chat] { chats.filter(\.isInvite) }
+
+    func chat(_ id: String) -> Chat? { chats.first { $0.id == id } }
+
+    func bridgeChat(for network: Network) -> Chat? { chats.first { $0.isBridgeChat && $0.network == network } }
+
     func resume() async { await syncService.start() }
     func pause() async { await syncService.stop() }
-    func loadMore() { controller?.addOnePage() }
 
     func close() async {
         await syncService.stop()
@@ -42,10 +52,67 @@ final class Inbox {
         tasks.forEach { $0.cancel() }
     }
 
+    // MARK: - Actions
+
+    func openConversation(_ chat: Chat) async throws -> Conversation {
+        let room = try roomList.room(roomId: chat.id)
+        try? await syncService.roomListService().setRoomSubscriptions(roomIds: [chat.id])
+        return try await Conversation(chat: chat, room: room, account: account)
+    }
+
+    func toggleRead(_ chat: Chat) async {
+        await perform(chat) { room in
+            if chat.isUnread {
+                try await room.markAsRead(receiptType: .read)
+                try await room.setUnreadFlag(newValue: false)
+            } else {
+                try await room.setUnreadFlag(newValue: true)
+            }
+        }
+    }
+
+    func setFavourite(_ chat: Chat, _ value: Bool) async {
+        await perform(chat) { try await $0.setIsFavourite(isFavourite: value, tagOrder: nil) }
+    }
+
+    func setArchived(_ chat: Chat, _ value: Bool) async {
+        await perform(chat) { try await $0.setIsLowPriority(isLowPriority: value, tagOrder: nil) }
+    }
+
+    func setMuted(_ chat: Chat, _ value: Bool) async {
+        let settings = await account.client.getNotificationSettings()
+        await perform(chat) { _ in
+            if value {
+                try await settings.setRoomNotificationMode(roomId: chat.id, mode: .mute)
+            } else {
+                try await settings.restoreDefaultRoomNotificationMode(roomId: chat.id)
+            }
+        }
+    }
+
+    func accept(_ chat: Chat) async { await perform(chat) { try await $0.join() } }
+    func decline(_ chat: Chat) async { await perform(chat) { try await $0.leave() } }
+
+    /// Reads one chat again, for changes the server doesn't announce as a list update.
+    func refresh(_ id: String) async {
+        guard let room = try? roomList.room(roomId: id) else { return }
+        let chat = await Chat(room: room)
+        if let index = chats.firstIndex(where: { $0.id == id }) { chats[index] = chat }
+    }
+
+    private func perform(_ chat: Chat, _ action: (Room) async throws -> Void) async {
+        guard let room = try? roomList.room(roomId: chat.id) else { return }
+        try? await action(room)
+        await refresh(chat.id)
+    }
+
+    // MARK: - Live updates
+
     private func observeChats() {
         // The SDK calls back on its own threads. The stream keeps the changes in order.
         let (updates, continuation) = AsyncStream.makeStream(of: [RoomListEntriesUpdate].self)
-        let entries = roomList.entriesWithDynamicAdapters(pageSize: 100, listener: EntriesListener(continuation))
+        // Unread chats come first whatever their age, so the whole list is loaded, not just a page.
+        let entries = roomList.entriesWithDynamicAdapters(pageSize: 1000, listener: EntriesListener(continuation))
         let controller = entries.controller()
         self.controller = controller
         handles.append(entries.entriesStream())
@@ -70,7 +137,10 @@ final class Inbox {
         tasks.append(Task { [weak self] in
             for await state in states {
                 switch state {
-                case .running: self?.connection = .online
+                case .running:
+                    self?.connection = .online
+                    // A lost connection pauses sending; this lets waiting messages go out.
+                    await self?.account.client.enableAllSendQueues(enable: true)
                 case .offline, .error: self?.connection = .offline
                 case .idle, .terminated: self?.connection = .connecting
                 }

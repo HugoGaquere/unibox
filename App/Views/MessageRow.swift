@@ -1,0 +1,242 @@
+import SwiftUI
+import UIKit
+
+struct MessageRow: View {
+    let row: ConversationRow
+    let conversation: Conversation
+    @Binding var messageToDelete: Message?
+    @Binding var openedImage: Media?
+
+    /// The most common reactions. Each network allows one per person, so picking another replaces it.
+    private static let quickReactions = ["❤️", "👍", "😂", "😮", "😢", "🙏"]
+
+    var body: some View {
+        switch row {
+        case .day(_, let date):
+            Text(Self.dayText(date))
+                .font(.footnote)
+                .foregroundStyle(Theme.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .accessibilityAddTraits(.isHeader)
+        case .unread(_, let count):
+            HStack(spacing: 14) {
+                line
+                Text(count == 1 ? "1 new message" : "\(count) new messages")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.action)
+                    .fixedSize()
+                line
+            }
+            .padding(.horizontal, 17)
+            .padding(.vertical, 14)
+        case .message(let message, let startsRun, let endsRun):
+            if case .bridgeNotice(let text) = message.content {
+                WarningCard(title: "Message from the \(conversation.chat.network.title) bridge", detail: text)
+                    .padding(.horizontal, 17)
+                    .padding(.top, 12)
+            } else {
+                messageRow(message, startsRun: startsRun, endsRun: endsRun)
+            }
+        }
+    }
+
+    private var line: some View { Rectangle().fill(Theme.action.opacity(0.3)).frame(height: 1) }
+
+    private var isGroup: Bool { !conversation.chat.isDirect }
+
+    private func messageRow(_ message: Message, startsRun: Bool, endsRun: Bool) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            if message.isOwn {
+                Spacer(minLength: 0)
+            } else if isGroup {
+                Avatar(name: message.senderName, media: message.senderAvatar, tint: conversation.chat.network.color, size: 32)
+                    .opacity(endsRun ? 1 : 0)
+            }
+            VStack(alignment: message.isOwn ? .trailing : .leading, spacing: 4) {
+                if isGroup, !message.isOwn, startsRun {
+                    Text(message.senderName).font(.footnote.weight(.semibold)).foregroundStyle(Theme.action)
+                        .padding(.leading, 14)
+                }
+                bubble(message)
+                if !message.reactions.isEmpty { reactions(message) }
+                status(message)
+            }
+            .containerRelativeWidth(0.8, alignment: message.isOwn ? .trailing : .leading)
+            if !message.isOwn { Spacer(minLength: 0) }
+        }
+        .padding(.horizontal, 17)
+        .padding(.top, startsRun ? 12 : 5)
+    }
+
+    // MARK: - Bubble
+
+    private func bubble(_ message: Message) -> some View {
+        bubbleContent(message)
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: 21))
+            .contextMenu { actions(message) }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(spokenDescription(message))
+    }
+
+    @ViewBuilder private func bubbleContent(_ message: Message) -> some View {
+        switch message.content {
+        case .text(let text):
+            filled(message) {
+                Text(text).tint(message.isOwn ? Theme.onAction : Theme.action)
+            }
+        case .image(let media, let aspectRatio, let caption):
+            VStack(alignment: .leading, spacing: 5) {
+                Button { openedImage = media } label: {
+                    Theme.incoming
+                        .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
+                        .overlay { RemoteImage(media: media, size: 900) { Image(systemName: "photo").foregroundStyle(Theme.secondary) } }
+                        .frame(maxWidth: 280)
+                        .clipShape(.rect(cornerRadius: 21))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Photo")
+                if let caption { filled(message) { Text(caption) } }
+            }
+        case .attachment(let symbol, let title):
+            filled(message) { Label(title, systemImage: symbol) }
+        case .deleted:
+            filled(message, isMuted: true) { Text("Message deleted").italic() }
+        case .bridgeNotice(let text):
+            Text(text)
+        }
+    }
+
+    private func filled(_ message: Message, isMuted: Bool = false, @ViewBuilder content: () -> some View) -> some View {
+        let isBlue = message.isOwn && !isMuted
+        return VStack(alignment: .leading, spacing: 7) {
+            if let quote = message.quote {
+                QuoteView(author: quote.author ?? "Reply", excerpt: quote.excerpt ?? "Loading message…",
+                          accent: isBlue ? Theme.onAction : Theme.action, text: isBlue ? Theme.onAction : Theme.label)
+            }
+            content()
+        }
+        .font(.body)
+        .foregroundStyle(isBlue ? Theme.onAction : isMuted ? Theme.secondary : Theme.label)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 10)
+        .background(isBlue ? Theme.action : Theme.incoming, in: .rect(cornerRadius: 21))
+    }
+
+    // MARK: - Below the bubble
+
+    private func reactions(_ message: Message) -> some View {
+        HStack(spacing: 5) {
+            ForEach(message.reactions) { reaction in
+                Button {
+                    Task { await conversation.toggleReaction(reaction.key, on: message) }
+                } label: {
+                    Text(reaction.count > 1 ? "\(reaction.key) \(reaction.count)" : reaction.key)
+                        .font(.footnote)
+                        .padding(.horizontal, 9)
+                        .frame(minHeight: 28)
+                        .background(reaction.isMine ? Theme.action.opacity(0.18) : Theme.incoming, in: .capsule)
+                        .overlay(Capsule().strokeBorder(reaction.isMine ? Theme.action : .clear))
+                        .contentShape(.rect.inset(by: -8))
+                }
+                .buttonStyle(.plain)
+                .disabled(!conversation.canReact(to: message))
+                .accessibilityLabel("\(reaction.key), \(reaction.count)")
+                .accessibilityAddTraits(reaction.isMine ? .isSelected : [])
+            }
+        }
+    }
+
+    @ViewBuilder private func status(_ message: Message) -> some View {
+        if message.sendState == .failed {
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("Failed to send").font(.caption).foregroundStyle(Theme.destructive)
+                HStack(spacing: 18) {
+                    Button("Retry") { Task { await conversation.retry(message) } }.foregroundStyle(Theme.action)
+                    Button("Delete") { Task { await conversation.discard(message) } }.foregroundStyle(Theme.destructive)
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+            }
+        } else if let text = statusText(message) {
+            Text(text).font(.caption).foregroundStyle(Theme.secondary).padding(.horizontal, 6)
+        }
+    }
+
+    private func statusText(_ message: Message) -> String? {
+        let edited = message.isEdited ? "Edited" : nil
+        var state: String?
+        if message.sendState == .sending {
+            state = "Sending…"
+        } else if let readAt = message.readAt {
+            state = "Read \(readAt.formatted(date: .omitted, time: .shortened))"
+        } else if message.isOwn, message.id == lastRowId, message.content != .deleted {
+            // The server accepted it. Bridges don't tell us when the other network delivers it.
+            state = "Sent to server \(message.date.formatted(date: .omitted, time: .shortened))"
+        }
+        let parts = [edited, state].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var lastRowId: String? { conversation.rows.last?.id }
+
+    // MARK: - Actions
+
+    @ViewBuilder private func actions(_ message: Message) -> some View {
+        if conversation.canReact(to: message) {
+            ControlGroup {
+                ForEach(Self.quickReactions, id: \.self) { emoji in
+                    Button { Task { await conversation.toggleReaction(emoji, on: message) } } label: {
+                        Label { Text(emoji) } icon: { Image(uiImage: Self.image(of: emoji)) }
+                    }
+                }
+            }
+            .controlGroupStyle(.palette)
+        }
+        if conversation.canReply(to: message) {
+            Button("Reply", systemImage: "arrowshape.turn.up.left") { conversation.reply(to: message) }
+        }
+        if case .text = message.content {
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
+        }
+        if conversation.canEdit(message) {
+            Button("Edit", systemImage: "pencil") { conversation.edit(message) }
+        }
+        if conversation.canDelete(message) {
+            Button("Delete", systemImage: "trash", role: .destructive) { messageToDelete = message }
+        }
+    }
+
+    /// Menus draw symbols in one colour. A picture of the emoji keeps its own.
+    private static func image(of emoji: String) -> UIImage {
+        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 24)]
+        let size = (emoji as NSString).size(withAttributes: attributes)
+        return UIGraphicsImageRenderer(size: size)
+            .image { _ in (emoji as NSString).draw(at: .zero, withAttributes: attributes) }
+            .withRenderingMode(.alwaysOriginal)
+    }
+
+    // MARK: - Text
+
+    private func spokenDescription(_ message: Message) -> String {
+        var parts = [message.isOwn ? "You" : message.senderName]
+        if let quote = message.quote?.author { parts.append("replying to \(quote)") }
+        parts.append(message.content == .deleted ? "Message deleted" : message.plainText)
+        parts.append(message.date.formatted(date: .omitted, time: .shortened))
+        return parts.joined(separator: ", ")
+    }
+
+    private static func dayText(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        let isThisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+        return date.formatted(isThisYear ? .dateTime.weekday(.wide).day().month(.wide) : .dateTime.day().month(.wide).year())
+    }
+}
+
+private extension View {
+    /// Caps the width at a share of the screen, hugging the content when it is narrower.
+    func containerRelativeWidth(_ share: CGFloat, alignment: Alignment) -> some View {
+        frame(maxWidth: UIScreen.main.bounds.width * share, alignment: alignment)
+    }
+}

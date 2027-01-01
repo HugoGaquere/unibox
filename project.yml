@@ -10,7 +10,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   Unibox:
@@ -20,20 +20,36 @@ targets:
     dependencies:
       - package: MatrixRustSDK
         embed: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Unibox
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.social-networking
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Plain http is allowed only for a server on the local network, which CI needs.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.hugogaquere.unibox
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Unibox
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.social-networking
   UniboxTests:
     type: bundle.unit-test
     platform: iOS
     sources: [Tests]
+    dependencies:
+      - target: Unibox
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  UniboxUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
     dependencies:
       - target: Unibox
     settings:
@@ -45,5 +61,6 @@ schemes:
       targets:
         Unibox: all
         UniboxTests: [test]
+        UniboxUITests: [test]
     test:
-      targets: [UniboxTests]
+      targets: [UniboxTests, UniboxUITests]

@@ -9,9 +9,46 @@ struct Chat: Identifiable, Hashable {
     var preview: String
     var date: Date?
     var unreadCount: Int
-    var isMarkedUnread: Bool
+    var isMarkedUnread = false
+    var isFavourite = false
+    var isArchived = false
+    var isMuted = false
+    var isInvite = false
+    /// A conversation with a bridge's own bot, used to manage that bridge.
+    var isBridgeChat = false
+    var isDirect = true
+    var memberCount = 2
+    var avatar: Media?
+    /// Unsent text, shown instead of the latest message.
+    var draft: String?
 
     var isUnread: Bool { unreadCount > 0 || isMarkedUnread }
+
+    /// "WhatsApp", or "WhatsApp · 6 people" for a group.
+    var subtitle: String { isDirect ? network.title : "\(network.title) · \(memberCount) people" }
+}
+
+/// The inbox list: chats that need an answer first, then everything else. Each chat appears once.
+struct InboxSections: Equatable {
+    enum Folder { case inbox, favourites, archived }
+
+    var unread: [Chat] = []
+    var recent: [Chat] = []
+
+    var isEmpty: Bool { unread.isEmpty && recent.isEmpty }
+
+    init(chats: [Chat], folder: Folder = .inbox, network: Network? = nil) {
+        for chat in chats where !chat.isInvite && !chat.isBridgeChat {
+            guard network == nil || chat.network == network else { continue }
+            switch folder {
+            case .inbox: if chat.isArchived { continue }
+            case .favourites: if chat.isArchived || !chat.isFavourite { continue }
+            case .archived: if !chat.isArchived { continue }
+            }
+            // Muted chats never ask for attention, so they stay in Recent.
+            if chat.isUnread && !chat.isMuted { unread.append(chat) } else { recent.append(chat) }
+        }
+    }
 }
 
 extension Chat {
@@ -28,6 +65,19 @@ extension Chat {
         network = Network.detect(userIds: people)
         unreadCount = Int(max(info?.numUnreadMessages ?? 0, info?.notificationCount ?? 0))
         isMarkedUnread = info?.isMarkedUnread ?? false
+        isFavourite = info?.isFavourite ?? false
+        isArchived = info?.isLowPriority ?? false
+        isMuted = info?.cachedUserDefinedNotificationMode == .mute
+        isInvite = info?.membership == .invited
+        let others = info?.heroes.map(\.userId) ?? []
+        isBridgeChat = !others.isEmpty && others.allSatisfy(Network.isBridgeBot) && info?.serviceMembers.isEmpty != false
+        memberCount = max(0, Int(info?.activeMembersCount ?? 0) - Int(info?.activeServiceMembersCount ?? 0))
+        isDirect = memberCount <= 2
+        // A bridged one-to-one chat often has no picture of its own, so fall back to the contact's.
+        let avatarUrl = info?.avatarUrl ?? (isDirect ? info?.heroes.first?.avatarUrl : nil)
+        avatar = avatarUrl.map(Media.init(avatarUrl:))
+
+        draft = (try? await room.loadComposerDraft(threadRoot: nil))?.plainText
 
         switch latest {
         case .remote(let timestamp, _, let isOwn, _, let content):
@@ -70,7 +120,7 @@ extension MsgLikeKind {
             switch message.msgType {
             case .image: "Photo"
             case .video: "Video"
-            case .audio: "Audio message"
+            case .audio(let audio): audio.voice == nil ? "Audio" : "Voice message"
             case .file: "File"
             case .location: "Location"
             default: message.body
