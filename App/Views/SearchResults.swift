@@ -138,26 +138,27 @@ struct SearchResults: View {
     }
 }
 
-/// Marks each place where `query` appears.
+/// Marks each place where one of the words in `query` appears.
 func highlighted(_ text: String, _ query: String) -> AttributedString {
     var result = AttributedString(text)
-    guard !query.isEmpty else { return result }
-    var start = text.startIndex
-    while let range = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: start..<text.endIndex),
-          !range.isEmpty {
-        if let lower = AttributedString.Index(range.lowerBound, within: result),
-           let upper = AttributedString.Index(range.upperBound, within: result) {
-            result[lower..<upper].backgroundColor = Theme.match
+    for word in MessageSearch.words(in: query) {
+        var start = text.startIndex
+        while let range = text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: start..<text.endIndex),
+              !range.isEmpty {
+            if let lower = AttributedString.Index(range.lowerBound, within: result),
+               let upper = AttributedString.Index(range.upperBound, within: result) {
+                result[lower..<upper].backgroundColor = Theme.match
+            }
+            start = range.upperBound
         }
-        start = range.upperBound
     }
     return result
 }
 
-/// The part of a long message that contains the match.
+/// The part of a long message that contains the first match.
 func excerpt(_ text: String, around query: String) -> String {
     let text = text.replacingOccurrences(of: "\n", with: " ")
-    guard let match = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]),
-          text.distance(from: text.startIndex, to: match.lowerBound) > 50 else { return text }
-    return "…" + text[text.index(match.lowerBound, offsetBy: -30)...]
+    let matches = MessageSearch.words(in: query).compactMap { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) }
+    guard let match = matches.map(\.lowerBound).min(), text.distance(from: text.startIndex, to: match) > 50 else { return text }
+    return "…" + text[text.index(match, offsetBy: -30)...]
 }

@@ -103,6 +103,7 @@ jobs:
           for test in json.load(open("exported/manifest.json")):
               for item in test["attachments"]:
                   name = re.sub(r"_\d+_[0-9A-F-]{36}", "", item["suggestedHumanReadableName"])
+                  name = re.sub(r'["<>:|*?/\\\r\n]', "", name)
                   shutil.copy(pathlib.Path("exported", item["exportedFileName"]), target / name)
           PY
       - uses: actions/upload-artifact@v7

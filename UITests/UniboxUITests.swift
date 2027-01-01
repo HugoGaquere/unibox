@@ -17,6 +17,9 @@ final class UniboxUITests: XCTestCase {
         if let textSize { app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launch()
         XCTAssertTrue(chat("Alice Martin").waitForExistence(timeout: 60))
+        // Rows move until every chat and the warning about Instagram are there, and a tap could miss.
+        XCTAssertTrue(text(containing: "Instagram needs attention").waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1)
     }
 
     private func chat(_ name: String) -> XCUIElement {
@@ -131,7 +134,12 @@ final class UniboxUITests: XCTestCase {
         text(containing: "opening-hours.txt").firstMatch.tap()
         XCTAssertTrue(text(containing: "Opening hours: 9 to 18").waitForExistence(timeout: 20))
         capture("file")
-        app.buttons["Done"].firstMatch.tap()
+        // The system's file viewer names its button differently from one version to the next.
+        let close = app.buttons.matching(NSPredicate(format: "label IN {'Done', 'Close', 'done', 'close'}")).firstMatch
+        if close.waitForExistence(timeout: 5) { close.tap() } else {
+            print("File viewer buttons:", app.buttons.allElementsBoundByIndex.map(\.label))
+            app.swipeDown(velocity: .fast)
+        }
 
         app.buttons["Add photos or files"].tap()
         XCTAssertTrue(app.buttons["Photos and videos"].waitForExistence(timeout: 5))
