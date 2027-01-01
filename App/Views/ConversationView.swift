@@ -74,6 +74,7 @@ private struct ConversationView: View {
     @State private var scrollToLatest = 0
     @State private var messageToDelete: Message?
     @State private var openedImage: Media?
+    @Environment(\.mediaLoader) private var loader
     @FocusState private var isWriting: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -84,6 +85,9 @@ private struct ConversationView: View {
             Task { await conversation.loadHistory() }
         } rowView: { row in
             MessageRow(row: row, conversation: conversation, messageToDelete: $messageToDelete, openedImage: $openedImage)
+                // Table cells don't inherit the environment, and they are reused for other rows.
+                .environment(\.mediaLoader, loader)
+                .id(row.id)
         }
         .overlay {
             if conversation.rows.isEmpty {
