@@ -52,7 +52,7 @@ struct InboxSections: Equatable {
 }
 
 extension Chat {
-    init(room: Room) async {
+    init(room: Room, notifications: NotificationSettings) async {
         let info = try? await room.roomInfo()
         let latest = await room.latestEvent()
 
@@ -67,11 +67,14 @@ extension Chat {
         isMarkedUnread = info?.isMarkedUnread ?? false
         isFavourite = info?.isFavourite ?? false
         isArchived = info?.isLowPriority ?? false
-        isMuted = info?.cachedUserDefinedNotificationMode == .mute
+        // The mode in `info` lags behind until something else happens in the chat.
+        isMuted = (try? await notifications.getUserDefinedRoomNotificationMode(roomId: room.id())) == .mute
         isInvite = info?.membership == .invited
         let others = info?.heroes.map(\.userId) ?? []
         isBridgeChat = !others.isEmpty && others.allSatisfy(Network.isBridgeBot) && info?.serviceMembers.isEmpty != false
-        memberCount = max(0, Int(info?.activeMembersCount ?? 0) - Int(info?.activeServiceMembersCount ?? 0))
+        // Every bridged chat includes the bridge's bot, which the SDK only counts once it has loaded the members.
+        let bots = max(Int(info?.activeServiceMembersCount ?? 0), network != .matrix && !isBridgeChat ? 1 : 0)
+        memberCount = max(0, Int(info?.activeMembersCount ?? 0) - bots)
         isDirect = memberCount <= 2
         // A bridged one-to-one chat often has no picture of its own, so fall back to the contact's.
         let avatarUrl = info?.avatarUrl ?? (isDirect ? info?.heroes.first?.avatarUrl : nil)

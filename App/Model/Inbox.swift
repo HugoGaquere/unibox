@@ -16,6 +16,7 @@ final class Inbox {
     @ObservationIgnored private let account: MatrixAccount
     @ObservationIgnored private let syncService: SyncService
     @ObservationIgnored private let roomList: RoomList
+    @ObservationIgnored private let notifications: NotificationSettings
     @ObservationIgnored private var controller: RoomListDynamicEntriesController?
     // Dropping a handle ends its subscription, so they are kept for as long as the inbox lives.
     @ObservationIgnored private var handles: [TaskHandle] = []
@@ -24,6 +25,7 @@ final class Inbox {
     init(account: MatrixAccount) async throws {
         self.account = account
         media = MediaLoader(client: account.client)
+        notifications = await account.client.getNotificationSettings()
         // Unread counts only cover the messages that were synced, so ask for more than the latest one.
         syncService = try await account.client.syncService().withOfflineMode().withRoomListTimelineLimit(limit: 20).finish()
         roomList = try await syncService.roomListService().allRooms()
@@ -80,7 +82,7 @@ final class Inbox {
     }
 
     func setMuted(_ chat: Chat, _ value: Bool) async {
-        let settings = await account.client.getNotificationSettings()
+        let settings = notifications
         await perform(chat) { _ in
             if value {
                 try await settings.setRoomNotificationMode(roomId: chat.id, mode: .mute)
@@ -96,7 +98,7 @@ final class Inbox {
     /// Reads one chat again, for changes the server doesn't announce as a list update.
     func refresh(_ id: String) async {
         guard let room = try? roomList.room(roomId: id) else { return }
-        let chat = await Chat(room: room)
+        let chat = await Chat(room: room, notifications: notifications)
         if let index = chats.firstIndex(where: { $0.id == id }) { chats[index] = chat }
     }
 
@@ -118,10 +120,10 @@ final class Inbox {
         handles.append(entries.entriesStream())
         _ = controller.setFilter(kind: .all(filters: [.nonSpace, .nonLeft, .deduplicateVersions]))
 
-        tasks.append(Task { [weak self] in
+        tasks.append(Task { [weak self, notifications] in
             for await batch in updates {
                 var changes: [ListChange<Chat>] = []
-                for update in batch { changes.append(await ListChange(update)) }
+                for update in batch { changes.append(await ListChange(update, notifications)) }
                 guard let self else { return }
                 var chats = self.chats
                 changes.forEach { chats.apply($0) }
@@ -150,25 +152,25 @@ final class Inbox {
 }
 
 private extension ListChange where Element == Chat {
-    init(_ update: RoomListEntriesUpdate) async {
+    init(_ update: RoomListEntriesUpdate, _ notifications: NotificationSettings) async {
         switch update {
-        case .append(let rooms): self = .append(await Self.chats(rooms))
+        case .append(let rooms): self = .append(await Self.chats(rooms, notifications))
         case .clear: self = .clear
-        case .pushFront(let room): self = .pushFront(await Chat(room: room))
-        case .pushBack(let room): self = .pushBack(await Chat(room: room))
+        case .pushFront(let room): self = .pushFront(await Chat(room: room, notifications: notifications))
+        case .pushBack(let room): self = .pushBack(await Chat(room: room, notifications: notifications))
         case .popFront: self = .popFront
         case .popBack: self = .popBack
-        case .insert(let index, let room): self = .insert(Int(index), await Chat(room: room))
-        case .set(let index, let room): self = .set(Int(index), await Chat(room: room))
+        case .insert(let index, let room): self = .insert(Int(index), await Chat(room: room, notifications: notifications))
+        case .set(let index, let room): self = .set(Int(index), await Chat(room: room, notifications: notifications))
         case .remove(let index): self = .remove(Int(index))
         case .truncate(let length): self = .truncate(Int(length))
-        case .reset(let rooms): self = .reset(await Self.chats(rooms))
+        case .reset(let rooms): self = .reset(await Self.chats(rooms, notifications))
         }
     }
 
-    static func chats(_ rooms: [Room]) async -> [Chat] {
+    static func chats(_ rooms: [Room], _ notifications: NotificationSettings) async -> [Chat] {
         var chats: [Chat] = []
-        for room in rooms { chats.append(await Chat(room: room)) }
+        for room in rooms { chats.append(await Chat(room: room, notifications: notifications)) }
         return chats
     }
 }
