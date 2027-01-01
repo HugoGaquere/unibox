@@ -1,6 +1,6 @@
 # Pip for iPhone
 
-[Feature atlas and implementation notes](FEATURES.md) · [First version](FEATURES.md#first-version)
+[Feature atlas and implementation notes](FEATURES.md) · [First version](FEATURES.md#first-version) · [Top ten](FEATURES.md#top-ten)
 
 **Build direction A with one change.** Unread sits above Recent. Keep the clean white list, blue actions and bubbles, horizontal network filters and small letter badges. A person checking in between other tasks should immediately see who needs a reply, which account will send it and whether any messages have stopped arriving.
 

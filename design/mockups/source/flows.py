@@ -25,7 +25,7 @@ with sync_playwright() as pw:
           const dock=main.querySelector('.shelf:not(:empty),main>footer')
           const end=rect(items.at(-1)).bottom, limit=dock?rect(dock).top:840
           const wide=[...main.querySelectorAll('.line,.band,.bubble,.field,.nav,.person,section,.note,.banner,.spec,.dialog,.panel,.strip')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className)
-          const out=[...main.querySelectorAll('.overlay .sheet,.empty,.overlay .pop,.overlay .dialog')].some(x=>rect(x).bottom>845||rect(x).top<60)
+          const out=[...main.querySelectorAll('.overlay .sheet>:last-child,.empty,.overlay .pop,.overlay .dialog')].some(x=>rect(x).bottom>845||rect(x).top<60)
           return [Math.round(end),Math.round(limit),wide,out]
         }""", name)
         end, limit, wide, out = warnings

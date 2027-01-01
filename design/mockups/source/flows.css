@@ -100,3 +100,49 @@
 .variants .cap{margin-top:15px}.variants .spec{margin-bottom:10px}
 .flow .shelf>.panel{margin-bottom:8px}.flow .shelf>.panel:last-child{margin:0}
 .flow .lookup.dim svg:first-child{margin-left:0}
+.flow .call{display:flex;align-items:center;gap:14px}
+.flow .check{width:24px;height:24px;flex-shrink:0;border:1.6px solid var(--muted);border-radius:50%;display:grid;place-items:center}
+.flow .check.yes{background:var(--accent);border-color:transparent;color:var(--on)}
+.flow .call>.media{width:234px}
+.flow .choices{margin:8px 16px;display:grid;grid-template-columns:repeat(6,1fr);font-size:26px;line-height:50px;text-align:center}
+.flow .choices b{background:var(--soft);border-radius:40px}
+.flow .touch{padding-left:12px;display:flex;align-items:center;gap:23px;color:var(--accent)}
+.flow .touch .groupMsg{color:var(--ink)}
+.flow .voiceBox{align-self:flex-start;border-radius:22px;padding:12px 14px;background:var(--soft);max-width:100%}
+.flow .voiceBox .audio{padding:0;gap:8px}
+.flow .voiceBox .wave{max-width:157px;overflow:hidden}
+.flow .voiceBox .wave i{flex-shrink:0}
+.flow .voiceBox .wave i:nth-child(-n+16){background:var(--accent)}
+.flow .voiceBox .pill{background:var(--card);padding:5px 10px}
+.flow .voiceBox .band{min-height:44px}
+.flow .mbar{margin:6px 16px 10px;border-radius:22px;background:var(--soft);padding:6px 16px}
+.flow .line .toggle{min-width:50px}
+.flow .ax .voiceBox .wave{max-width:92px}
+.flow .ax .voiceBox,.flow .ax .voiceBox .btn{font-size:23px;line-height:30px}
+.flow .ax .voiceBox .band{min-height:55px}
+.flow .strip .pill.current{background:var(--ink);color:var(--paper)}
+.flow .barTabs{background:var(--soft);margin:18px 16px;padding:4px;display:flex;border-radius:23px}
+.flow .barTabs span{flex:1;text-align:center;font-size:15px;line-height:36px;font-weight:550}
+.flow .barTabs .current{background:var(--card);border-radius:22px;box-shadow:0 1px 5px #0001}
+.flow .sheet .nav{height:48px}
+.flow .lift{display:flex;gap:10px;align-items:center;padding:0 16px}
+.flow .lift>*{flex:1;margin:0}
+.flow .lift .btn{flex:none}
+.flow .dockHint{margin-bottom:10px;color:var(--muted);font-size:14px;text-align:center}
+.flow .mini{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:58px}
+.flow .mini>div{flex:1}
+.flow .mini+.mini{border-top:.5px solid var(--line)}
+.flow .mini svg{color:var(--accent)}
+.flow .mini small{margin-top:3px}
+.flow .mini .picture{width:48px;height:48px;border-radius:10px}
+.flow .move{font-size:21px;color:var(--muted)}
+.flow .swatch{display:inline-block;width:29px;height:29px;border-radius:50%}
+.flow .variants>.spec .band{min-height:50px}
+.flow .sheet .button{margin-top:12px}
+.flow .previewShot{margin:18px 16px}
+.flow .previewShot .lake{height:310px}
+.flow .previewShot .lake:before{inset:-9% -1%}
+.flow .overlay .sheet{background:#f2f2f7}
+.flow .overlay .sheet section{background:var(--card)}
+.flow .sheet .note{margin-inline:24px}
+.flow.speech-states .variants .nav+.cap{margin-top:11px}

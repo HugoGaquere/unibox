@@ -9,7 +9,7 @@
 <body><main></main><script src="studies.js"></script><script src="screens.js"></script><script src="flows.js"></script>
 <script>function paint(id){
   const b=boards[id]
-  main.className='final flow '+b.style
+  main.className='final flow '+id+' '+b.style
   main.innerHTML=statusBar+b.html
 }
 paint(location.search.slice(1)||'request')</script></body></html>
