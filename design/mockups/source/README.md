@@ -1,4 +1,19 @@
-# Direction studies
+# Unibox artboards
+
+Open [screens.html](screens.html) locally to see the final inbox. Append `?light/group` or `?dark/chat` to switch boards. Use the folder and filename of any exported board without its .png extension. Each canvas is 402 × 874 pt at 2×. These are static states with invented data.
+
+Edit [screens.js](screens.js) for screen composition and [screens.css](screens.css) for layout and colour. The final screens also use the shared primitives in [studies.js](studies.js) and [studies.css](studies.css). The original layered speech bubble icon is drawn in [unibox.svg](../../icon/unibox.svg). The system supplies its corner mask.
+
+With Playwright for Python and its bundled Chromium installed, run the following from this directory. The full export also renders the opaque 1024 px icon. Rendering needs no network access.
+
+```sh
+python3 export.py
+python3 export.py light/inbox dark/chat
+```
+
+The export prints content bounds, the top of any bottom controls and potential horizontal overflow for visual checks.
+
+## Direction studies
 
 Open [directions.html](directions.html) locally. Append `?a-inbox`, `?a-chat`, `?b-inbox` or `?b-chat` to the URL to switch artboards. Each is 402 × 874 pt. To reproduce the 3× PNGs, run `python3 render.py` in this directory with Playwright for Python and its bundled Chromium installed. No network connection is needed to render.
 
