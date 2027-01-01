@@ -169,6 +169,18 @@ extension Message {
         notice.contains(#/\b(app|call|decrypt(ing)?|unsupported|unrecognized|unknown message|view once)\b/#.ignoresCase())
     }
 
+    /// What to call something Pip can't show: the first sentence of the bridge's own text.
+    static func unsupportedTitle(_ notice: String) -> String {
+        let end = notice.firstRange(of: #/[.!?](\s|$)/#)?.lowerBound ?? notice.endIndex
+        return String(notice[..<end])
+    }
+
+    /// Web addresses in the text.
+    var links: [URL] {
+        guard case .text(let text) = content else { return [] }
+        return text.runs.compactMap { $0.link }.filter { $0.scheme == "https" || $0.scheme == "http" }
+    }
+
     /// The link behind a person's name, which opens their details.
     static let personScheme = "pip-person"
 
@@ -202,6 +214,11 @@ extension ProfileDetails {
             (nil, nil)
         }
     }
+}
+
+extension String {
+    /// "June" from "June Park".
+    var firstWord: String { split(separator: " ").first.map(String.init) ?? self }
 }
 
 extension TimeInterval {

@@ -8,7 +8,10 @@ struct MessageRow: View {
     @Binding var openedImage: Media?
     /// A video or file to show in the system viewer.
     @Binding var openedFile: URL?
+    /// Opens the chat in the network's own app.
+    let onOpenApp: () -> Void
     @Environment(\.mediaLoader) private var loader
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isOpening = false
 
     /// The most common reactions. Each network allows one per person, so picking another replaces it.
@@ -35,7 +38,15 @@ struct MessageRow: View {
             .padding(.horizontal, 17)
             .padding(.vertical, 14)
         case .message(let message, let startsRun, let endsRun):
-            if case .bridgeNotice(let text) = message.content {
+            if case .event(let text) = message.content {
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 8)
+            } else if case .bridgeNotice(let text) = message.content {
                 WarningCard(title: "Message from the \(conversation.chat.network.title) bridge", detail: text)
                     .padding(.horizontal, 17)
                     .padding(.top, 12)
@@ -66,7 +77,7 @@ struct MessageRow: View {
                 if !message.reactions.isEmpty { reactions(message) }
                 status(message)
             }
-            .containerRelativeWidth(0.8, alignment: message.isOwn ? .trailing : .leading)
+            .containerRelativeWidth(typeSize.isAccessibilitySize ? 0.95 : 0.8, alignment: message.isOwn ? .trailing : .leading)
             if !message.isOwn { Spacer(minLength: 0) }
         }
         .padding(.horizontal, 17)
@@ -98,7 +109,7 @@ struct MessageRow: View {
                 Button { openedImage = media } label: {
                     Theme.incoming
                         .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
-                        .overlay { RemoteImage(media: media, size: 900) { Image(systemName: "photo").foregroundStyle(Theme.secondary) } }
+                        .overlay { RemoteImage(media: automatic(media), size: 900) { Image(systemName: "photo").foregroundStyle(Theme.secondary) } }
                         .frame(maxWidth: 280)
                         .clipShape(.rect(cornerRadius: 21))
                 }
@@ -111,7 +122,7 @@ struct MessageRow: View {
                 Button { open(file) } label: {
                     Theme.incoming
                         .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
-                        .overlay { RemoteImage(media: thumbnail, size: 900) { Color.clear } }
+                        .overlay { RemoteImage(media: automatic(thumbnail), size: 900) { Color.clear } }
                         .overlay { if isOpening { ProgressView() } else { PlaySymbol() } }
                         .overlay(alignment: .bottomTrailing) {
                             if let duration, duration > 0 {
@@ -155,12 +166,34 @@ struct MessageRow: View {
             filled(message) { Label(title, systemImage: symbol) }
         case .deleted:
             filled(message, isMuted: true) { Text("Message deleted").italic() }
-        case .unsupported(let text), .event(let text):
-            filled(message) { Text(text) }
-        case .bridgeNotice(let text):
+        case .unsupported(let text):
+            fallbackCard(Message.unsupportedTitle(text))
+        case .event(let text), .bridgeNotice(let text):
             Text(text)
         }
     }
+
+    private func fallbackCard(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline).foregroundStyle(Theme.label)
+            Text("Pip can't show this message.").font(.subheadline).foregroundStyle(Theme.secondary)
+            if conversation.chat.network != .matrix {
+                Button("Open in \(conversation.chat.network.title)", action: onOpenApp)
+                    .buttonStyle(.plain)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.action)
+                    .frame(minHeight: 44)
+            }
+        }
+        .padding(.horizontal, 15)
+        .padding(.top, 12)
+        .padding(.bottom, conversation.chat.network == .matrix ? 12 : 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.incoming, in: .rect(cornerRadius: 20))
+    }
+
+    /// Pictures from someone you haven't accepted load only when you tap them.
+    private func automatic(_ media: Media?) -> Media? { conversation.isRequest ? nil : media }
 
     private func open(_ file: RemoteFile) {
         guard !isOpening, let loader else { return }
@@ -322,8 +355,8 @@ private struct Spoken: ViewModifier {
 private extension Message.Content {
     var hasControls: Bool {
         switch self {
-        case .image, .video, .voice, .file: true
-        case .text, .attachment, .unsupported, .event, .bridgeNotice, .deleted: false
+        case .image, .video, .voice, .file, .unsupported: true
+        case .text, .attachment, .event, .bridgeNotice, .deleted: false
         }
     }
 }

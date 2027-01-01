@@ -124,6 +124,14 @@ final class Inbox {
 
     func people(in chatId: String) async throws -> [Member] { try await roomList.room(roomId: chatId).people() }
 
+    /// The picture of someone you may not have a chat with.
+    func picture(of userId: String) async -> Media? {
+        (try? await account.client.getProfile(userId: userId))?.avatarUrl.map(Media.init(avatarUrl:))
+    }
+
+    /// The one-to-one chat you already have with someone.
+    func directChat(with userId: String) -> Chat? { chats.first { $0.contactId == userId } }
+
     // MARK: - Typing
 
     /// The people typing in a chat, as it changes. Ends its subscription when no longer read.

@@ -29,6 +29,8 @@ final class Conversation {
     private(set) var acceptance = Acceptance.pending
     /// Set when an action failed, for an alert.
     var errorMessage: String?
+    /// Set when an edit was refused because the network's time limit has passed.
+    var isEditTooLate = false
 
     @ObservationIgnored private let room: Room
     @ObservationIgnored private let bridges: BridgeInfo
@@ -37,7 +39,7 @@ final class Conversation {
     @ObservationIgnored private var handle: TaskHandle?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var isLoadingHistory = false
-    @ObservationIgnored private var hasAllHistory = false
+    private(set) var hasAllHistory = false
     @ObservationIgnored private var isLoadingNewer = false
     @ObservationIgnored private var hasReachedLatest = false
     @ObservationIgnored private var requestedQuotes: Set<String> = []
@@ -140,7 +142,11 @@ final class Conversation {
                 _ = try await timeline.sendReply(msg: content, eventId: eventId)
             case .edit(let message):
                 guard rules.canEdit(sentAt: message.date) else {
-                    throw ActionError("\(chat.network.title) no longer allows editing this message.")
+                    draft = text
+                    self.mentions = mentions
+                    self.mode = mode
+                    isEditTooLate = true
+                    return
                 }
                 try await timeline.edit(eventOrTransactionId: message.reference, newContent: .roomMessage(content: content))
             }
@@ -343,8 +349,12 @@ final class Conversation {
 
     // MARK: - Message actions
 
-    func canReply(to message: Message) -> Bool { rules.canReply && message.canBeRepliedTo && message.eventId != nil }
-    func canReact(to message: Message) -> Bool { rules.canReact && message.eventId != nil && message.content != .deleted }
+    func canReply(to message: Message) -> Bool {
+        (!isRequest || requestAnswer == .reply) && rules.canReply && message.canBeRepliedTo && message.eventId != nil
+    }
+    func canReact(to message: Message) -> Bool {
+        !isRequest && rules.canReact && message.eventId != nil && message.content != .deleted
+    }
     func canDelete(_ message: Message) -> Bool {
         message.isOwn && message.eventId != nil && message.content != .deleted && rules.canDelete(sentAt: message.date)
     }

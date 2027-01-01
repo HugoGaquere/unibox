@@ -10,6 +10,8 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
     var focusedRowId: String?
     /// Increase to scroll to the latest message.
     let scrollToLatest: Int
+    /// What lies over the list's ends: the title, the message box and the keyboard. Messages scroll behind them.
+    let covered: EdgeInsets
     let onLatestVisible: (Bool) -> Void
     let onReachOldest: () -> Void
     @ViewBuilder let rowView: (ConversationRow) -> RowView
@@ -18,26 +20,28 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> UITableView {
-        let table = UITableView(frame: .zero, style: .plain)
+    func makeUIView(context: Context) -> MessageTableView {
+        let view = MessageTableView()
+        let table = view.table
         table.transform = Self.flip
         table.separatorStyle = .none
         table.backgroundColor = .clear
         table.allowsSelection = false
         table.keyboardDismissMode = .interactive
         table.estimatedRowHeight = 60
+        // The system would add the insets to the wrong ends of a flipped table.
         table.contentInsetAdjustmentBehavior = .never
-        table.contentInset = UIEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
         table.scrollsToTop = false
         table.showsVerticalScrollIndicator = false
         table.accessibilityIdentifier = "messages"
         table.register(UITableViewCell.self, forCellReuseIdentifier: "row")
         context.coordinator.attach(to: table)
-        return table
+        return view
     }
 
-    func updateUIView(_ table: UITableView, context: Context) {
-        context.coordinator.update(self, table: table)
+    func updateUIView(_ view: MessageTableView, context: Context) {
+        view.topBarHeight = covered.top
+        context.coordinator.update(self, table: view.table)
     }
 
     @MainActor
@@ -71,10 +75,11 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
 
         func update(_ parent: MessageTable, table: UITableView) {
             self.parent = parent
+            updateInsets(of: table)
             defer {
                 if parent.scrollToLatest != scrollRequest {
                     scrollRequest = parent.scrollToLatest
-                    table.setContentOffset(CGPoint(x: 0, y: -table.contentInset.top), animated: true)
+                    table.setContentOffset(Self.latest(table), animated: !UIAccessibility.isReduceMotionEnabled)
                 }
             }
             let newOrder = parent.rows.reversed().map(\.id)
@@ -99,8 +104,9 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
                 table.scrollToRow(at: IndexPath(row: index, section: 0), at: .middle, animated: false)
             } else if isFirstLoad {
                 source?.apply(snapshot, animatingDifferences: false)
+                table.layoutIfNeeded()
+                table.contentOffset = Self.latest(table)
                 if let index = newOrder.firstIndex(where: { if case .unread? = newRows[$0] { true } else { false } }) {
-                    table.layoutIfNeeded()
                     table.scrollToRow(at: IndexPath(row: index, section: 0), at: .bottom, animated: false)
                 }
             } else if isAtLatest(table), focusedRowId == nil {
@@ -110,6 +116,29 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
             }
             report(table)
         }
+
+        /// Follows the keyboard and the message box. At the latest message the list moves with them; further up, what
+        /// you are reading stays where it is.
+        private func updateInsets(of table: UITableView) {
+            let insets = UIEdgeInsets(top: parent.covered.bottom + 16, left: 0, bottom: parent.covered.top + 10, right: 0)
+            guard insets != table.contentInset else { return }
+            let follows = isAtLatest(table) && focusedRowId == nil && !table.isTracking
+            let isVisible = table.window != nil && !order.isEmpty
+            let offset = table.contentOffset
+            let change = {
+                table.contentInset = insets
+                table.contentOffset = follows ? Self.latest(table) : offset
+            }
+            // While a finger drags the keyboard away, the finger sets the pace.
+            if isVisible, !table.isTracking, !UIAccessibility.isReduceMotionEnabled {
+                UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut],
+                               animations: change)
+            } else {
+                change()
+            }
+        }
+
+        private static func latest(_ table: UITableView) -> CGPoint { CGPoint(x: 0, y: -table.contentInset.top) }
 
         /// New messages are added below while you read older ones, so hold the visible rows still.
         private func keepingPosition(in table: UITableView, _ change: () -> Void) {
@@ -123,7 +152,8 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
             }
         }
 
-        private func isAtLatest(_ table: UITableView) -> Bool { table.contentOffset.y <= 40 }
+        /// True while the end of the latest message is clear of the message box.
+        private func isAtLatest(_ table: UITableView) -> Bool { table.contentOffset.y + table.contentInset.top <= 16 }
 
         private func report(_ table: UITableView) {
             let isVisible = isAtLatest(table)
@@ -141,5 +171,40 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
         func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
             if indexPath.row >= order.count - 8 { Task { self.parent.onReachOldest() } }
         }
+    }
+}
+
+/// The table, and what tells the system where the title lies over it so that messages fade out before reaching it.
+final class MessageTableView: UIView {
+    let table = UITableView(frame: .zero, style: .plain)
+    private let titleArea = UIView()
+    private let titleShape = UILabel()
+    var topBarHeight: CGFloat = 0 { didSet { if topBarHeight != oldValue { setNeedsLayout() } } }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        addSubview(table)
+        guard #available(iOS 26, *) else { return }
+        titleShape.text = " "
+        titleShape.isAccessibilityElement = false
+        titleArea.isUserInteractionEnabled = false
+        titleArea.addSubview(titleShape)
+        addSubview(titleArea)
+        let interaction = UIScrollEdgeElementContainerInteraction()
+        interaction.scrollView = table
+        // The table is flipped, so its bottom edge is at the top of the screen.
+        interaction.edge = .bottom
+        titleArea.addInteraction(interaction)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Setting the frame of a transformed view isn't defined.
+        table.bounds.size = bounds.size
+        table.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        titleArea.frame = CGRect(x: 0, y: 0, width: bounds.width, height: topBarHeight)
+        titleShape.frame = titleArea.bounds
     }
 }

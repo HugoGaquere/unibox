@@ -32,13 +32,9 @@ struct AttachmentButton: View {
                 }
                 if rules.canSend("m.file") { Button("Files", systemImage: "folder") { showsFiles = true } }
             } label: {
-                ZStack {
-                    Circle().strokeBorder(Theme.rule)
-                    if isPreparing { ProgressView() } else { Image(systemName: "plus").font(.title3).foregroundStyle(Theme.label) }
-                }
-                .frame(width: 48, height: 48)
-                .contentShape(.circle)
+                Glyph(symbol: "plus", isBusy: isPreparing)
             }
+            .buttonStyle(.plain)
             .disabled(isPreparing)
             .accessibilityLabel("Add photos or files")
             .photosPicker(isPresented: $showsPhotos, selection: $photos, maxSelectionCount: 10, matching: photoFilter)

@@ -249,6 +249,37 @@ final class UnitTests: XCTestCase {
         XCTAssertFalse(Message.needsNativeApp("Nina named the group Sunday Club"))
     }
 
+    func testUnsupportedMessagesGetAShortTitle() {
+        XCTAssertEqual(Message.unsupportedTitle("Unsupported message. Use the Instagram app to view."), "Unsupported message")
+        XCTAssertEqual(Message.unsupportedTitle("Missed call"), "Missed call")
+        XCTAssertEqual(Message.unsupportedTitle("See https://example.org/a.b for help"), "See https://example.org/a.b for help")
+    }
+
+    func testSharedMediaIsGroupedByPeriod() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        func day(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)))
+        }
+        let now = try day(2026, 6, 24)
+        XCTAssertEqual(MediaGroup.title(for: try day(2026, 6, 23), calendar: calendar, now: now), "This week")
+        XCTAssertEqual(MediaGroup.title(for: try day(2026, 6, 2), calendar: calendar, now: now), "This month")
+        XCTAssertEqual(MediaGroup.title(for: try day(2026, 3, 2), calendar: calendar, now: now), "March")
+        XCTAssertEqual(MediaGroup.title(for: try day(2025, 3, 2), calendar: calendar, now: now), "March 2025")
+    }
+
+    @MainActor
+    func testOpeningAScreenAgainGoesBackToIt() {
+        let router = Router()
+        router.open(.chat("a"))
+        router.open(.details(chatId: "a"))
+        router.open(.chat("b"))
+        router.open(.details(chatId: "a"))
+        XCTAssertEqual(router.path, [.chat("a"), .details(chatId: "a")])
+        router.close(.chat("a"))
+        XCTAssertEqual(router.path, [])
+    }
+
     func testUnknownBridgesGetPlainTextAndMatrixGetsEverything() {
         let unknown = ChatRules(isBridged: true, features: nil)
         XCTAssertFalse(unknown.canReply || unknown.canReact || unknown.canEdit(sentAt: .now) || unknown.canDelete(sentAt: .now))

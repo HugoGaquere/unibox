@@ -74,10 +74,9 @@ private struct LinkWhatsAppScreen: View {
                 }
                 if let bridgeChat {
                     Button { onOpenChat(bridgeChat) } label: {
-                        Text("Open bridge chat").bold().frame(maxWidth: .infinity, minHeight: 52)
-                            .foregroundStyle(Theme.onAction).background(Theme.action, in: .capsule)
+                        PrimaryLabel(title: "Open bridge chat")
                     }
-                    .buttonStyle(.plain)
+                    .primaryAction()
                 }
             }
             .padding(24)

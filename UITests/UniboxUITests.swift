@@ -162,6 +162,138 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
     }
 
+    /// The message box is made of three separate shapes that line up, as drawn in design/GLASS.md.
+    func testMessageBox() throws {
+        try launch()
+        chat("Alice Martin").tap()
+        XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
+        let composer = app.descendants(matching: .any)["composer"].firstMatch
+        composer.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        capture("keyboard-empty")
+        let (add, mic, keyboard) = (app.buttons["Add photos or files"].frame, app.buttons["Record voice message"].frame, app.keyboards.firstMatch.frame)
+        print("Message box:", add, composer.frame, mic, keyboard)
+        XCTAssertEqual(add.width, 48, accuracy: 1)
+        XCTAssertEqual(add.height, 48, accuracy: 1)
+        XCTAssertEqual(mic.width, 48, accuracy: 1)
+        XCTAssertEqual(add.minX, 16, accuracy: 1)
+        XCTAssertEqual(mic.maxX, app.frame.width - 16, accuracy: 1)
+        XCTAssertEqual(add.maxY, mic.maxY, accuracy: 1)
+        XCTAssertTrue(text(containing: "See you at eight!").isHittable)
+
+        composer.typeText("One\nTwo\nThree\nFour\nFive\nSix\nSeven")
+        capture("keyboard-six-lines")
+        XCTAssertEqual(app.buttons["Send"].frame.maxY, add.maxY, accuracy: 1)
+
+        // Messages pass behind the controls and the title.
+        app.tables["messages"].swipeDown(velocity: .slow)
+        capture("scrolled")
+    }
+
+    func testStartAChat() throws {
+        try launch()
+        app.buttons["New chat"].tap()
+        XCTAssertTrue(app.navigationBars["New chat"].waitForExistence(timeout: 5))
+        capture("new-chat")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "WhatsApp")).firstMatch.tap()
+        let field = app.textFields["person-search"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("2025550143")
+        app.buttons["Find chat"].tap()
+        XCTAssertTrue(text(containing: "Add a country code").waitForExistence(timeout: 5))
+        capture("new-chat-number")
+        app.buttons["Close"].tap()
+
+        app.buttons["New chat"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Messenger")).firstMatch.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("June\n")
+        let person = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "June Palmer")).firstMatch
+        XCTAssertTrue(person.waitForExistence(timeout: 25))
+        capture("new-chat-found")
+        person.tap()
+        XCTAssertTrue(app.buttons["Start chat"].waitForExistence(timeout: 5))
+        capture("new-chat-start")
+        app.buttons["Start chat"].tap()
+        XCTAssertTrue(text(containing: "Say hello to June").waitForExistence(timeout: 40))
+        capture("new-chat-empty")
+    }
+
+    func testDetails() throws {
+        try launch()
+        chat("Weekend hike").tap()
+        XCTAssertTrue(text(containing: "But I can bring lunch").waitForExistence(timeout: 20))
+        let composer = app.descendants(matching: .any)["composer"].firstMatch
+        composer.tap()
+        composer.typeText("Thanks @")
+        let suggestion = app.buttons["Mention Marc"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 20))
+        capture("mention")
+        suggestion.tap()
+        XCTAssertEqual(composer.value as? String, "Thanks @Marc ")
+        app.buttons["Send"].tap()
+
+        app.descendants(matching: .any)["chat-header"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Chat details"].waitForExistence(timeout: 5))
+        XCTAssertTrue(text(containing: "Chloe").waitForExistence(timeout: 20))
+        capture("details")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Mute")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Until turned off"].waitForExistence(timeout: 5))
+        capture("mute")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Chloe")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Message Chloe"].waitForExistence(timeout: 5))
+        capture("member")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Chat details"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // The conversation is still live after other screens were on top of it.
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        composer.tap()
+        composer.typeText("Still here")
+        app.buttons["Send"].tap()
+        XCTAssertTrue(text(containing: "You, Still here").waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        chat("Studio Nord").tap()
+        XCTAssertTrue(app.buttons["Open in Instagram"].waitForExistence(timeout: 20))
+        app.descendants(matching: .any)["chat-header"].firstMatch.tap()
+        app.buttons["Shared media"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Video,")).firstMatch.waitForExistence(timeout: 20))
+        capture("shared-media")
+        app.buttons["Files"].tap()
+        XCTAssertTrue(text(containing: "opening-hours.txt").waitForExistence(timeout: 20))
+        capture("shared-files")
+    }
+
+    func testMessageRequest() throws {
+        try launch()
+        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Message requests")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        XCTAssertFalse(chat("Alex Reed").exists)
+        entry.tap()
+        let request = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Message request from Alex Reed")).firstMatch
+        XCTAssertTrue(request.waitForExistence(timeout: 5))
+        capture("requests")
+        request.tap()
+        XCTAssertTrue(app.buttons["Accept"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.descendants(matching: .any)["composer"].exists)
+        capture("request")
+        app.buttons["Hide in Pip"].tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10))
+        capture("request-hidden")
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+        request.tap()
+        XCTAssertTrue(app.buttons["Accept"].waitForExistence(timeout: 20))
+        app.buttons["Accept"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["composer"].firstMatch.waitForExistence(timeout: 25))
+        capture("request-accepted")
+    }
+
     func testLargeText() throws {
         try launch(textSize: "UICTContentSizeCategoryAccessibilityXL")
         capture("inbox-large-text")

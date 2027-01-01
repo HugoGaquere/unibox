@@ -101,7 +101,7 @@ final class PersonSearch {
     }
 
     func existingChat(with person: FoundPerson) -> Chat? {
-        person.chatId.flatMap(inbox.chat) ?? inbox.chats.first { $0.contactId == person.id }
+        person.chatId.flatMap(inbox.chat) ?? inbox.directChat(with: person.id)
     }
 
     /// The chat with this person, created if needed. Nil when that didn't work, which `state` explains.

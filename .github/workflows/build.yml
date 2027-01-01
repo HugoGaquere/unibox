@@ -70,7 +70,9 @@ jobs:
       # Both take minutes, mostly waiting, so they start while the app builds.
       - name: Start the simulator and the test Matrix server in the background
         run: |
-          nohup xcrun simctl boot "iPhone 17" > "$RUNNER_TEMP/simulator.log" 2>&1 &
+          # The second command skips the keyboard's own introduction, which would cover it in screenshots.
+          nohup sh -c 'xcrun simctl bootstatus "iPhone 17" -b && xcrun simctl spawn "iPhone 17" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true' \
+            > "$RUNNER_TEMP/simulator.log" 2>&1 &
           nohup sh -c 'ci/start_synapse.sh "$RUNNER_TEMP/synapse" && touch "$RUNNER_TEMP/server.ready"' > "$RUNNER_TEMP/server.log" 2>&1 &
       - run: ci/generate_project.sh
       - name: Build the tests

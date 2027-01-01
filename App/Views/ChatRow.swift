@@ -146,7 +146,7 @@ struct ChatRow: View {
             } else if !typing.isEmpty {
                 Text(typingText(typing, isDirect: chat.isDirect)).foregroundStyle(Theme.action)
             } else {
-                Text(chat.preview)
+                if chat.mentionsMe, chat.isUnread { Text("@ You").foregroundStyle(Theme.action) + Text(" · \(chat.preview)") } else { Text(chat.preview) }
             }
         }
         .font(.subheadline)
@@ -179,6 +179,7 @@ struct ChatRow: View {
     private var spokenDescription: String {
         var parts = [chat.name, chat.network.title]
         if chat.unreadCount > 0 { parts.append("\(chat.unreadCount) unread") } else if chat.isMarkedUnread { parts.append("Marked as unread") }
+        if chat.mentionsMe, chat.isUnread { parts.append("Mentions you") }
         if chat.isMuted { parts.append("Muted") }
         if chat.isFavourite { parts.append("Favourite") }
         parts.append(chat.draft.map { "Draft: \($0)" } ?? chat.preview)

@@ -54,16 +54,10 @@ struct SignInView: View {
 
             Section {
                 Button(action: signIn) {
-                    Group {
-                        if isSigningIn { ProgressView().tint(Theme.onAction) } else { Text("Sign in").bold() }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .foregroundStyle(Theme.onAction)
-                    .background(Theme.action, in: .capsule)
+                    PrimaryLabel(title: "Sign in", isBusy: isSigningIn)
                 }
-                .buttonStyle(.plain)
+                .primaryAction()
                 .disabled(!isComplete || isSigningIn)
-                .opacity(isComplete ? 1 : 0.4)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
             } footer: {
