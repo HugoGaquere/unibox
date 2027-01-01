@@ -1,0 +1,118 @@
+name: Build
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  VERSION: 0.1.${{ github.run_number }}
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the test Matrix server in the background
+        run: nohup ci/start_synapse.sh "$RUNNER_TEMP/synapse" > "$RUNNER_TEMP/server.log" 2>&1 && touch "$RUNNER_TEMP/server.ready" &
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Unibox.xcodeproj -scheme Unibox -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
+            ONLY_ACTIVE_ARCH=YES MARKETING_VERSION="$VERSION" | tee build.log | grep -E '(error|warning: unre|\*\*)' || { tail -60 build.log; exit 1; }
+      - name: Wait for the test server
+        run: |
+          for _ in $(seq 120); do [ -f "$RUNNER_TEMP/server.ready" ] && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+      - name: Test
+        env:
+          TEST_RUNNER_UNIBOX_TEST_SERVER: http://localhost:8008
+        run: |
+          xcodebuild test-without-building -project Unibox.xcodeproj -scheme Unibox \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
+            -parallel-testing-enabled NO
+      - name: Take screenshots
+        env:
+          SIMCTL_CHILD_UNIBOX_DEMO_SERVER: http://localhost:8008
+          SIMCTL_CHILD_UNIBOX_DEMO_USER: demo
+          SIMCTL_CHILD_UNIBOX_DEMO_PASSWORD: demo-password
+        run: |
+          mkdir screenshots
+          xcrun simctl bootstatus 'iPhone 17' -b
+          xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/Unibox.app
+          env -u SIMCTL_CHILD_UNIBOX_DEMO_SERVER xcrun simctl launch booted io.github.hugogaquere.unibox
+          sleep 8 && xcrun simctl io booted screenshot screenshots/sign-in.png
+          xcrun simctl launch --terminate-running-process booted io.github.hugogaquere.unibox
+          sleep 12 && xcrun simctl io booted screenshot screenshots/inbox.png
+          xcrun simctl ui booted appearance dark
+          sleep 3 && xcrun simctl io booted screenshot screenshots/inbox-dark.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+          if-no-files-found: ignore
+
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build for iPhone, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild build -project Unibox.xcodeproj -scheme Unibox -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            | tee build.log | grep -E '(error|\*\*)' || { tail -60 build.log; exit 1; }
+      - name: Package
+        run: |
+          app=build/Build/Products/Release-iphoneos/Unibox.app
+          # The SDK is a separate framework: without it the app would crash on launch.
+          test -n "$(find "$app/Frameworks" -name 'MatrixRustSDK*' -maxdepth 1)"
+          lipo -archs "$app/Unibox" | grep -w arm64
+          mkdir Payload && cp -R "$app" Payload/
+          zip -qry Unibox.ipa Payload && ls -lh Unibox.ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ipa
+          path: Unibox.ipa
+          compression-level: 0
+
+  # Pull requests get a prerelease to try; main gets the release that Feather offers as an update.
+  release:
+    needs: [test, ipa]
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ipa
+      - name: Publish pull request build
+        if: github.event_name == 'pull_request'
+        run: |
+          gh release create "v$VERSION-pr${{ github.event.number }}" Unibox.ipa --prerelease --target "$SHA" \
+            --title "Unibox $VERSION (pull request ${{ github.event.number }})" \
+            --notes "Unsigned test build. Sign it with your own certificate, for example in Feather."
+      - name: Publish release
+        if: github.event_name == 'push'
+        run: |
+          python3 ci/make_source.py "$VERSION" Unibox.ipa > source.json
+          gh release create "v$VERSION" Unibox.ipa source.json --latest --target "$SHA" --title "Unibox $VERSION" \
+            --notes "Unsigned build. Sign it with your own certificate, for example in Feather."
