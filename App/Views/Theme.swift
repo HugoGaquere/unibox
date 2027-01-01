@@ -67,6 +67,17 @@ struct Avatar: View {
 }
 
 /// An amber message about something that needs the user's attention.
+/// The app's bird, on sign-in and first sync.
+struct PipLogo: View {
+    var body: some View {
+        Image("Pip")
+            .resizable()
+            .frame(width: 94, height: 94)
+            .clipShape(.rect(cornerRadius: 21, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
 struct WarningCard: View {
     let title: String
     let detail: String

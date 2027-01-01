@@ -15,7 +15,7 @@ struct MatrixAccount {
                 .slidingSyncVersionBuilder(versionBuilder: .discover)
                 .build()
             try await client.login(username: username, password: password,
-                                   initialDeviceName: "Unibox on iPhone", deviceId: nil)
+                                   initialDeviceName: "Pip on iPhone", deviceId: nil)
             let stored = StoredSession(session: try client.session(), storeId: storeId, storeKey: storeKey)
             return MatrixAccount(client: client, stored: stored)
         } catch {

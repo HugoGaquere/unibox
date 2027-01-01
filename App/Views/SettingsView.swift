@@ -23,7 +23,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Networks")
                 } footer: {
-                    Text("Favourites, mute and archive apply in Unibox only.")
+                    Text("Favourites, mute and archive apply in Pip only.")
                 }
                 Section {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
@@ -34,7 +34,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } } }
-            .confirmationDialog("Sign out of Unibox?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
+            .confirmationDialog("Sign out of Pip?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) {
                     dismiss()
                     Task { await model.signOut() }

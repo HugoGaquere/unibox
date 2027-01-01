@@ -1,4 +1,6 @@
-# Unibox
+# Pip
+
+<img src="App/Resources/Assets.xcassets/AppIcon.appiconset/icon.png" width="96" alt="Pip, a black bird on yellow">
 
 A native iOS inbox for WhatsApp, Instagram, Messenger and other networks, through your own
 [Matrix](https://matrix.org) server and its [mautrix bridges](https://docs.mau.fi/bridges/).
@@ -12,7 +14,7 @@ starting new chats, and notifications.
 Builds are unsigned, so you need your own Apple certificate and a signing app such as
 [Feather](https://github.com/claration/Feather). iOS 17 or later.
 
-1. Download `Unibox.ipa` from [Releases](https://github.com/HugoGaquere/unibox/releases) on the iPhone.
+1. Download `Pip.ipa` from [Releases](https://github.com/HugoGaquere/unibox/releases) on the iPhone.
 2. Import it in Feather, sign it with your certificate, and install it.
 
 To get updates in Feather, add this source:

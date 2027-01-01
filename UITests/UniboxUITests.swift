@@ -100,6 +100,13 @@ final class UniboxUITests: XCTestCase {
         capture("chat-dark")
     }
 
+    func testSignInScreen() {
+        app.launch()
+        XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Sign in"].isEnabled)
+        capture("sign-in")
+    }
+
     func testLargeText() throws {
         try launch(textSize: "UICTContentSizeCategoryAccessibilityXL")
         capture("inbox-large-text")

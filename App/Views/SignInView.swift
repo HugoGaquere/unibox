@@ -14,48 +14,65 @@ struct SignInView: View {
     private var isComplete: Bool { !server.isEmpty && !username.isEmpty && !password.isEmpty }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
+        Form {
+            Section {
+                LabeledContent("Server") {
                     TextField("Server", text: $server, prompt: Text("matrix.example.org"))
                         .keyboardType(.URL)
                         .focused($focus, equals: .server)
                         .submitLabel(.next)
                         .onSubmit { focus = .username }
-                    TextField("Username", text: $username)
+                }
+                LabeledContent("Username") {
+                    TextField("Username", text: $username, prompt: Text("Required"))
                         .textContentType(.username)
                         .focused($focus, equals: .username)
                         .submitLabel(.next)
                         .onSubmit { focus = .password }
-                    SecureField("Password", text: $password)
+                }
+                LabeledContent("Password") {
+                    SecureField("Password", text: $password, prompt: Text("Required"))
                         .textContentType(.password)
                         .focused($focus, equals: .password)
                         .submitLabel(.go)
                         .onSubmit(signIn)
-                } header: {
-                    Text("Your Matrix server")
-                } footer: {
-                    if let errorMessage {
-                        Text(errorMessage).foregroundStyle(.red)
-                    } else {
-                        Text("Unibox talks only to this server. Your password is not stored.")
-                    }
                 }
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+            } header: {
+                VStack(spacing: 6) {
+                    PipLogo().padding(.bottom, 12)
+                    Text("Pip").font(.largeTitle.bold()).foregroundStyle(Theme.label)
+                    Text("Sign in to your Matrix server.").font(.body).foregroundStyle(Theme.secondary)
+                }
+                .textCase(nil)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 50)
+                .padding(.bottom, 28)
+            }
+            .multilineTextAlignment(.trailing)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
 
-                Section {
-                    Button(action: signIn) {
-                        HStack {
-                            Spacer()
-                            if isSigningIn { ProgressView() } else { Text("Sign in").bold() }
-                            Spacer()
-                        }
+            Section {
+                Button(action: signIn) {
+                    Group {
+                        if isSigningIn { ProgressView().tint(Theme.onAction) } else { Text("Sign in").bold() }
                     }
-                    .disabled(!isComplete || isSigningIn)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(Theme.onAction)
+                    .background(Theme.action, in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .disabled(!isComplete || isSigningIn)
+                .opacity(isComplete ? 1 : 0.4)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            } footer: {
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(Theme.destructive)
+                } else {
+                    Text("Your password goes to your Matrix server. Pip doesn't save it.")
                 }
             }
-            .navigationTitle("Unibox")
         }
     }
 

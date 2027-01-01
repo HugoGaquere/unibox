@@ -172,7 +172,17 @@ struct InboxView: View {
         if !search.isEmpty {
             if searchResults.isEmpty { ContentUnavailableView.search(text: search) }
         } else if !inbox.hasLoaded {
-            if inbox.connection != .offline { ProgressView("Loading chats") }
+            if inbox.connection != .offline {
+                VStack(spacing: 10) {
+                    PipLogo().padding(.bottom, 10)
+                    Text("Syncing chats").font(.title.bold())
+                    Text("Recent chats will appear first. Older messages may take longer.")
+                        .foregroundStyle(Theme.secondary)
+                    ProgressView().padding(.top, 14)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 44)
+            }
         } else if isEmpty {
             ContentUnavailableView {
                 Label(folder == .favourites ? "No favourites" : "No chats", systemImage: folder == .favourites ? "star" : "tray")

@@ -83,11 +83,11 @@ jobs:
           test -n "$(find "$app/Frameworks" -name 'MatrixRustSDK*' -maxdepth 1)"
           lipo -archs "$app/Unibox" | grep -w arm64
           mkdir Payload && cp -R "$app" Payload/
-          zip -qry Unibox.ipa Payload && ls -lh Unibox.ipa
+          zip -qry Pip.ipa Payload && ls -lh Pip.ipa
       - uses: actions/upload-artifact@v7
         with:
           name: ipa
-          path: Unibox.ipa
+          path: Pip.ipa
           compression-level: 0
 
   # Pull requests get a prerelease to try; main gets the release that Feather offers as an update.
@@ -109,12 +109,12 @@ jobs:
       - name: Publish pull request build
         if: github.event_name == 'pull_request'
         run: |
-          gh release create "v$VERSION-pr${{ github.event.number }}" Unibox.ipa --prerelease --target "$SHA" \
-            --title "Unibox $VERSION (pull request ${{ github.event.number }})" \
+          gh release create "v$VERSION-pr${{ github.event.number }}" Pip.ipa --prerelease --target "$SHA" \
+            --title "Pip $VERSION (pull request ${{ github.event.number }})" \
             --notes "Unsigned test build. Sign it with your own certificate, for example in Feather."
       - name: Publish release
         if: github.event_name == 'push'
         run: |
-          python3 ci/make_source.py "$VERSION" Unibox.ipa > source.json
-          gh release create "v$VERSION" Unibox.ipa source.json --latest --target "$SHA" --title "Unibox $VERSION" \
+          python3 ci/make_source.py "$VERSION" Pip.ipa > source.json
+          gh release create "v$VERSION" Pip.ipa source.json --latest --target "$SHA" --title "Pip $VERSION" \
             --notes "Unsigned build. Sign it with your own certificate, for example in Feather."
