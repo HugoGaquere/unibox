@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 120 120">
+  <title>Pip</title>
+  <defs>
+    <linearGradient id="sun" x1="0.3" x2="0.7" y1="0" y2="1">
+      <stop offset="0" stop-color="#ffeb6d"/>
+      <stop offset="0.5" stop-color="#ffca14"/>
+      <stop offset="1" stop-color="#ffad09"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0.2" x2="0.7" y1="0" y2="0.9">
+      <stop offset="0" stop-color="#292538"/>
+      <stop offset="1" stop-color="#11101b"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#fff4c6"/>
+    </linearGradient>
+    <linearGradient id="beak" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#ff732c"/>
+      <stop offset="1" stop-color="#f03210"/>
+    </linearGradient>
+    <filter id="s" x="-60%" y="-70%" width="220%" height="260%">
+      <feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="#a04208" flood-opacity="0.2"/>
+    </filter>
+  </defs>
+  <rect width="120" height="120" fill="url(#sun)"/>
+  <g filter="url(#s)">
+    <path d="M81 43L105 54Q107 55 105 56L80 63Z" fill="url(#beak)"/>
+    <path fill="url(#body)" d="M16 85Q14 84 16 82C27 71 30 55 40 41Q45 34 52 31C48 27 47 21 49 19Q54 18 62 28Q63 20 69 18Q73 22 70 28C86 30 93 42 92 58C91 80 75 94 52 94Q33 94 16 85Z"/>
+    <circle cx="75" cy="47" r="5" fill="#fffdf3"/>
+    <path fill="url(#wing)" d="M32 79C42 72 43 57 56 56C75 55 72 83 48 83Q37 83 32 79Z"/>
+  </g>
+</svg>
