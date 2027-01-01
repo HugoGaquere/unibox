@@ -5,16 +5,37 @@ import SwiftUI
 struct ConversationScreen: View {
     let inbox: Inbox
     let chatId: String
+    /// An older message to open the chat at, until the user goes to the latest ones.
+    @State var focusedEventId: String?
+    let onOpenNetwork: (Network) -> Void
+
+    init(inbox: Inbox, chatId: String, focusedEventId: String? = nil, onOpenNetwork: @escaping (Network) -> Void) {
+        self.inbox = inbox
+        self.chatId = chatId
+        _focusedEventId = State(initialValue: focusedEventId)
+        self.onOpenNetwork = onOpenNetwork
+    }
 
     @State private var conversation: Conversation?
     @State private var failure: String?
+    @State private var attempt = 0
+
+    private struct LoadTrigger: Equatable {
+        var eventId: String?
+        var attempt: Int
+    }
 
     var body: some View {
         Group {
             if let conversation {
-                ConversationView(conversation: conversation, isOnline: inbox.connection != .offline)
+                ConversationView(conversation: conversation, inbox: inbox, onOpenNetwork: onOpenNetwork) { focusedEventId = nil }
+                    .id(ObjectIdentifier(conversation))
             } else if let failure {
-                ContentUnavailableView("Couldn't open this chat", systemImage: "exclamationmark.triangle", description: Text(failure))
+                if focusedEventId != nil { missingMessage } else {
+                    ContentUnavailableView("Couldn't open this chat", systemImage: "exclamationmark.triangle", description: Text(failure))
+                }
+            } else if focusedEventId != nil {
+                ProgressView("Finding this message…")
             } else {
                 ProgressView()
             }
@@ -28,9 +49,16 @@ struct ConversationScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { menu(chat) }
             }
         }
-        .task {
-            guard conversation == nil, let chat = inbox.chat(chatId) else { return }
-            do { conversation = try await inbox.openConversation(chat) } catch { failure = friendlyMessage(for: error) }
+        .task(id: LoadTrigger(eventId: focusedEventId, attempt: attempt)) {
+            if let conversation {
+                // The screen came back into view, and already shows what it should.
+                guard conversation.focusedEventId != focusedEventId else { return }
+                self.conversation = nil
+                await conversation.close()
+            }
+            failure = nil
+            guard let chat = inbox.chat(chatId) else { return }
+            do { conversation = try await inbox.openConversation(chat, at: focusedEventId) } catch { failure = friendlyMessage(for: error) }
         }
         .onDisappear {
             guard let conversation else { return }
@@ -38,6 +66,18 @@ struct ConversationScreen: View {
                 await conversation.close()
                 await inbox.refresh(chatId)
             }
+        }
+    }
+
+    private var missingMessage: some View {
+        let isOffline = inbox.connection == .offline
+        return ContentUnavailableView {
+            Label(isOffline ? "Message not saved on this iPhone" : "Message unavailable", systemImage: "text.bubble")
+        } description: {
+            Text(isOffline ? "Reconnect to load it." : "It may have been deleted.")
+        } actions: {
+            if isOffline { Button("Try again") { attempt += 1 } }
+            Button("Open latest") { focusedEventId = nil }
         }
     }
 
@@ -69,8 +109,12 @@ struct ConversationScreen: View {
 
 private struct ConversationView: View {
     @Bindable var conversation: Conversation
-    let isOnline: Bool
+    let inbox: Inbox
+    let onOpenNetwork: (Network) -> Void
+    /// Leaves an older message for the latest ones.
+    let onShowLatest: () -> Void
 
+    @State private var typing: [String] = []
     @State private var isLatestVisible = true
     @State private var scrollToLatest = 0
     @State private var messageToDelete: Message?
@@ -81,9 +125,25 @@ private struct ConversationView: View {
     @FocusState private var isWriting: Bool
     @Environment(\.scenePhase) private var scenePhase
 
+    private var isOnline: Bool { inbox.connection != .offline }
+    private var isFocused: Bool { conversation.focusedEventId != nil }
+
+    private var problem: NetworkProblem? {
+        conversation.chat.isBridgeChat ? nil : inbox.problem(with: conversation.chat.network)
+    }
+
+    private var focusedRowId: String? {
+        conversation.focusedEventId.flatMap { eventId in conversation.messages.first { $0.eventId == eventId }?.id }
+    }
+
+    private func showLatest() {
+        if isFocused { onShowLatest() } else { scrollToLatest += 1 }
+    }
+
     var body: some View {
-        MessageTable(rows: conversation.rows, scrollToLatest: scrollToLatest) { isVisible in
+        MessageTable(rows: conversation.rows, focusedRowId: focusedRowId, scrollToLatest: scrollToLatest) { isVisible in
             isLatestVisible = isVisible
+            if isVisible { Task { await conversation.loadNewer() } }
         } onReachOldest: {
             Task { await conversation.loadHistory() }
         } rowView: { row in
@@ -104,8 +164,25 @@ private struct ConversationView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) { latestButton }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let problem {
+                Button { onOpenNetwork(conversation.chat.network) } label: {
+                    WarningCard(title: problem.title(conversation.chat.network), detail: problem.detail, opensMore: true)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Composer(conversation: conversation, isOnline: isOnline, isWriting: $isWriting) { scrollToLatest += 1 }
+            VStack(spacing: 0) {
+                if !typing.isEmpty { typingStrip }
+                Composer(conversation: conversation, isOnline: isOnline, isPaused: problem?.kind == .signedOut, isWriting: $isWriting,
+                         onSend: showLatest)
+            }
+        }
+        .task {
+            for await names in inbox.typing(in: conversation.chat.id) { withAnimation { typing = names } }
         }
         .task { await conversation.start() }
         // Runs again for each new message, so an open chat stays read.
@@ -135,14 +212,43 @@ private struct ConversationView: View {
         .onDisappear { player.stop() }
     }
 
+    private var typingStrip: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "ellipsis").font(.title3.bold()).symbolEffect(.variableColor.iterative)
+            Text(typingText(typing, isDirect: conversation.chat.isDirect))
+            Spacer(minLength: 0)
+        }
+        .font(.subheadline)
+        .foregroundStyle(Theme.label)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .background(Theme.incoming, in: .rect(cornerRadius: 20))
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .background(Theme.conversation)
+        .accessibilityElement(children: .combine)
+    }
+
     private struct ReadTrigger: Equatable {
         var latest: String?
         var isVisible: Bool
     }
 
     @ViewBuilder private var latestButton: some View {
-        if !isLatestVisible {
-            Button { scrollToLatest += 1 } label: {
+        if isFocused {
+            Button(action: showLatest) {
+                Label("Latest", systemImage: "chevron.down")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.action)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .background(.regularMaterial, in: .capsule)
+                    .overlay(Capsule().strokeBorder(Theme.rule))
+            }
+            .padding(14)
+            .accessibilityLabel("Latest messages")
+        } else if !isLatestVisible {
+            Button(action: showLatest) {
                 Image(systemName: "chevron.down")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Theme.label)
@@ -159,6 +265,8 @@ private struct ConversationView: View {
 private struct Composer: View {
     @Bindable var conversation: Conversation
     let isOnline: Bool
+    /// The network is signed out, so nothing would arrive.
+    let isPaused: Bool
     @FocusState.Binding var isWriting: Bool
     let onSend: () -> Void
 
@@ -178,9 +286,12 @@ private struct Composer: View {
             context
             if !isOnline {
                 Text("You're offline. Your draft is saved.").font(.footnote).foregroundStyle(Theme.secondary)
+            } else if isPaused {
+                Text("\(conversation.draft.isEmpty ? "" : "Draft saved. ")Reconnect \(conversation.chat.network.title) to send.")
+                    .font(.footnote).foregroundStyle(Theme.secondary)
             }
             if recorder.state != .idle {
-                RecordingBar(recorder: recorder, canSend: isOnline && !isSendingRecording, onSend: sendRecording)
+                RecordingBar(recorder: recorder, canSend: isOnline && !isPaused && !isSendingRecording, onSend: sendRecording)
             } else {
                 messageBox
             }
@@ -194,7 +305,7 @@ private struct Composer: View {
         .padding(.vertical, 8)
         .background(Theme.conversation)
         .sheet(item: $picked) { picked in
-            AttachmentPreview(chat: conversation.chat, rules: conversation.rules, isOnline: isOnline, onSend: { items, caption in
+            AttachmentPreview(chat: conversation.chat, rules: conversation.rules, isOnline: isOnline && !isPaused, onSend: { items, caption in
                 Task { await conversation.send(items, caption: caption) }
                 onSend()
             }, attachments: picked.items)
@@ -257,8 +368,8 @@ private struct Composer: View {
                         .frame(width: 48, height: 48)
                         .background(Theme.action, in: .circle)
                 }
-                .disabled(!conversation.canSend || !isOnline)
-                .opacity(conversation.canSend && isOnline ? 1 : 0.4)
+                .disabled(!conversation.canSend || !isOnline || isPaused)
+                .opacity(conversation.canSend && isOnline && !isPaused ? 1 : 0.4)
                 .accessibilityLabel(conversation.mode.isEdit ? "Save" : "Send")
             } else if conversation.rules.canSend(ChatRules.voice) {
                 Button(action: record) {

@@ -8,6 +8,7 @@ struct ChatRow: View {
     let onOpen: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var typing: [String] = []
 
     var body: some View {
         Button(action: onOpen) {
@@ -24,6 +25,10 @@ struct ChatRow: View {
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(Theme.rule)
         .alignmentGuide(.listRowSeparatorLeading) { _ in typeSize.isAccessibilitySize ? 0 : 69 }
+        .task(id: chat.id) {
+            typing = []
+            for await names in inbox.typing(in: chat.id) { typing = names }
+        }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             readButton.tint(Theme.action)
         }
@@ -138,6 +143,8 @@ struct ChatRow: View {
         Group {
             if let draft = chat.draft, !draft.isEmpty {
                 Text("Draft: ").foregroundStyle(Theme.destructive) + Text(draft)
+            } else if !typing.isEmpty {
+                Text(typingText(typing, isDirect: chat.isDirect)).foregroundStyle(Theme.action)
             } else {
                 Text(chat.preview)
             }
@@ -188,5 +195,15 @@ struct ChatRow: View {
             return date.formatted(.dateTime.weekday(.wide))
         }
         return date.formatted(.dateTime.day().month(.abbreviated))
+    }
+}
+
+/// "Typing…" in a one-to-one chat, otherwise who is typing.
+func typingText(_ names: [String], isDirect: Bool) -> String {
+    switch names.count {
+    case _ where isDirect: "Typing…"
+    case 1: "\(names[0]) is typing…"
+    case 2: "\(names[0]) and \(names[1]) are typing…"
+    default: "Several people are typing…"
     }
 }

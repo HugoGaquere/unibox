@@ -12,7 +12,12 @@ final class Inbox {
     private(set) var hasLoaded = false
     private(set) var connection: Connection = .connecting
 
+    /// The chats where bridges report trouble, kept open to notice it.
+    private var bridgeConversations: [Network: Conversation] = [:]
+
     @ObservationIgnored let media: MediaLoader
+    @ObservationIgnored let search: MessageSearch
+    @ObservationIgnored private var indexing: TaskHandle?
     @ObservationIgnored private let account: MatrixAccount
     @ObservationIgnored private let syncService: SyncService
     @ObservationIgnored private let roomList: RoomList
@@ -25,6 +30,7 @@ final class Inbox {
     init(account: MatrixAccount) async throws {
         self.account = account
         media = MediaLoader(client: account.client)
+        search = MessageSearch(client: account.client, ownUserId: account.stored.userId)
         notifications = await account.client.getNotificationSettings()
         // Unread counts only cover the messages that were synced, so ask for more than the latest one.
         syncService = try await account.client.syncService().withOfflineMode().withRoomListTimelineLimit(limit: 20).finish()
@@ -52,14 +58,75 @@ final class Inbox {
         await syncService.stop()
         handles.forEach { $0.cancel() }
         tasks.forEach { $0.cancel() }
+        indexing?.cancel()
+        for conversation in bridgeConversations.values { conversation.stop() }
     }
+
+    // MARK: - Network health
+
+    /// Trouble a bridge reported and that hasn't been resolved since.
+    func problem(with network: Network) -> NetworkProblem? {
+        guard let conversation = bridgeConversations[network],
+              let problem = NetworkProblem.latest(in: conversation.messages) else { return nil }
+        // A bridge that restarts may not announce its recovery, but a new message proves it.
+        let isReceiving = chats.contains { chat in
+            chat.network == network && !chat.isBridgeChat && !chat.isLatestOwn && (chat.date ?? .distantPast) > problem.date
+        }
+        return isReceiving ? nil : problem
+    }
+
+    var problems: [(network: Network, problem: NetworkProblem)] {
+        networks.compactMap { network in problem(with: network).map { (network, $0) } }
+    }
+
+    private func watchBridges() async {
+        for network in Network.allCases where bridgeConversations[network] == nil {
+            guard let chat = bridgeChat(for: network), let room = try? roomList.room(roomId: chat.id),
+                  let conversation = try? await Conversation(chat: chat, room: room, account: account) else { continue }
+            bridgeConversations[network] = conversation
+            await conversation.loadHistory()
+        }
+    }
+
+    // MARK: - Typing
+
+    /// The people typing in a chat, as it changes. Ends its subscription when no longer read.
+    func typing(in chatId: String) -> AsyncStream<[String]> {
+        let (names, continuation) = AsyncStream.makeStream(of: [String].self)
+        guard let room = try? roomList.room(roomId: chatId) else {
+            continuation.finish()
+            return names
+        }
+        let (updates, listener) = AsyncStream.makeStream(of: [String].self)
+        let handle = room.subscribeToTypingNotifications(listener: TypingListener(listener))
+        let task = Task {
+            for await userIds in updates {
+                var result: [String] = []
+                for id in userIds where !Network.isBridgeBot(id) {
+                    result.append((try? await room.memberDisplayName(userId: id)) ?? id)
+                }
+                continuation.yield(result)
+            }
+        }
+        continuation.onTermination = { _ in
+            handle.cancel()
+            task.cancel()
+        }
+        return names
+    }
+
+    // MARK: - Search
+
+    /// True while older messages are still being fetched for search.
+    var isIndexing: Bool { indexing.map { !$0.isFinished() } ?? true }
 
     // MARK: - Actions
 
-    func openConversation(_ chat: Chat) async throws -> Conversation {
+    /// `eventId` opens the chat around an older message instead of at the latest one.
+    func openConversation(_ chat: Chat, at eventId: String? = nil) async throws -> Conversation {
         let room = try roomList.room(roomId: chat.id)
         try? await syncService.roomListService().setRoomSubscriptions(roomIds: [chat.id])
-        return try await Conversation(chat: chat, room: room, account: account)
+        return try await Conversation(chat: chat, room: room, account: account, focusedEventId: eventId)
     }
 
     func toggleRead(_ chat: Chat) async {
@@ -129,6 +196,7 @@ final class Inbox {
                 changes.forEach { chats.apply($0) }
                 self.chats = chats
                 if !chats.isEmpty { self.hasLoaded = true }
+                await self.watchBridges()
             }
         })
     }
@@ -141,6 +209,9 @@ final class Inbox {
                 switch state {
                 case .running:
                     self?.connection = .online
+                    if let self, self.indexing == nil {
+                        self.indexing = self.account.client.runSearchBackfill(strategy: .foreground)
+                    }
                     // A lost connection pauses sending; this lets waiting messages go out.
                     await self?.account.client.enableAllSendQueues(enable: true)
                 case .offline, .error: self?.connection = .offline
@@ -185,4 +256,10 @@ private final class StateListener: SyncServiceStateObserver {
     private let continuation: AsyncStream<SyncServiceState>.Continuation
     init(_ continuation: AsyncStream<SyncServiceState>.Continuation) { self.continuation = continuation }
     func onUpdate(state: SyncServiceState) { continuation.yield(state) }
+}
+
+private final class TypingListener: TypingNotificationsListener {
+    private let continuation: AsyncStream<[String]>.Continuation
+    init(_ continuation: AsyncStream<[String]>.Continuation) { self.continuation = continuation }
+    func call(typingUserIds: [String]) { continuation.yield(typingUserIds) }
 }

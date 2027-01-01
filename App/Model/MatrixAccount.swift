@@ -42,7 +42,8 @@ struct MatrixAccount {
 
     private static func builder(storeId: String, storeKey: String) throws -> ClientBuilder {
         let folders = folders(storeId)
-        for var folder in [folders.data, folders.cache] {
+        let searchIndex = folders.data.appending(path: "search")
+        for var folder in [folders.data, folders.cache, searchIndex] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
@@ -50,7 +51,11 @@ struct MatrixAccount {
         }
         let store = SqliteStoreBuilder(dataPath: folders.data.path, cachePath: folders.cache.path)
             .passphrase(passphrase: storeKey)
-        return ClientBuilder().sqliteStore(config: store)
+        return ClientBuilder()
+            .sqliteStore(config: store)
+            .withSearchIndexStore(path: searchIndex.path, key: storeKey)
+            // Fetches older messages in the background, so that search finds them.
+            .enableAutomaticBackPagination(enableAutomaticBackPagination: true)
     }
 
     private static func folders(_ storeId: String) -> (data: URL, cache: URL) {

@@ -8,6 +8,7 @@ struct Chat: Identifiable, Hashable {
     var network: Network
     var preview: String
     var date: Date?
+    var isLatestOwn = false
     var unreadCount: Int
     var isMarkedUnread = false
     var isFavourite = false
@@ -82,11 +83,14 @@ extension Chat {
 
         draft = (try? await room.loadComposerDraft(threadRoot: nil))?.plainText
 
+        isLatestOwn = false
         switch latest {
         case .remote(let timestamp, _, let isOwn, _, let content):
+            isLatestOwn = isOwn
             preview = (isOwn ? "You: " : "") + content.previewText
             date = Date(matrixTimestamp: timestamp)
         case .local(let timestamp, _, _, let content, _):
+            isLatestOwn = true
             preview = "You: " + content.previewText
             date = Date(matrixTimestamp: timestamp)
         case .remoteInvite:

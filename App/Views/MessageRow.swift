@@ -77,6 +77,11 @@ struct MessageRow: View {
 
     private func bubble(_ message: Message) -> some View {
         bubbleContent(message)
+            .overlay {
+                if let eventId = message.eventId, eventId == conversation.focusedEventId {
+                    RoundedRectangle(cornerRadius: 23).strokeBorder(Theme.action, lineWidth: 2).padding(-2)
+                }
+            }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 21))
             .contextMenu { actions(message) }
             .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls))

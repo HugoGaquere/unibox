@@ -1,5 +1,7 @@
 # Pip features
 
+How each one looks and behaves: [design/FEATURES.md](design/FEATURES.md).
+
 ## Implemented
 
 The pull request that builds a feature also moves it here. It counts as working once the automatic tests pass and
@@ -40,15 +42,17 @@ App
 - Play voice messages, and record your own with a preview before sending
 - Open videos and files inside the app
 
+### Built, still being tested (next pull request)
+- Search inside messages, and open a result where it was written
+- Warning when a bridge reports that its network stopped working, with the steps to reconnect
+- Typing indicators in the inbox and in conversations
+
 ---
 
 ## First version: still to build
 
-- [ ] Search inside messages
 - [ ] Start a new chat
 - [ ] Chat details
-- [ ] Network health, with a warning when a network stops working
-- [ ] Typing indicators
 - [ ] Notifications (on hold)
 - [ ] **Message requests (Instagram and Messenger):** Messages from people you are not connected with arrive as Message Requests (or Matrix room invites) and require an Accept / Decline flow. Both `mautrix-meta` and `mautrix-instagram` expose `MessageRequest` with accept-button support; v1 needs a place in the inbox and a banner in the chat view for pending requests. Sources: [mautrix-meta](https://github.com/mautrix/meta/blob/main/pkg/connector/capabilities.go), [Apple Messages](https://support.apple.com/guide/iphone/report-spam-and-block-senders-iph3f94d910d/ios).
 - [ ] **Per-network capability limits, fallback cards, and "Open in native app":** Bridges differ sharply (for example: Instagram web sessions reject generic files, drop media captions, and cap messages at 1,000 characters; WhatsApp caps edits at 15 minutes and deletions at 48 hours; Instagram Reels/Stories, view-once media, and missed calls cannot be handled natively). In [r/beeper discussions](https://www.reddit.com/r/beeper/comments/1jszqu9/things_that_are_stopping_me_from_moving_to_beeper/) and [feature requests](https://www.reddit.com/r/beeper/comments/1gzznwc/emergent_feature_requests/), unsupported media and silent send failures are a top reason people switch back to native apps. v1 should respect per-network limits in the composer, render clean fallback cards for unsupported items, and include a one-tap "Open in WhatsApp / Instagram / Messenger" escape hatch in Chat Details.

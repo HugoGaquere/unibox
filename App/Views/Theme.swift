@@ -14,6 +14,7 @@ enum Theme {
     static let onBadge = color(0xFFFFFF, 0x0B1520)
     static let destructive = color(0xBD2339, 0xFF8E97)
     static let warningText = color(0x884400, 0xFFD092)
+    static let match = color(0xFFE08A, 0x6B5514)
     static let warningFill = color(0xFFF0D9, 0x432F20)
 
     static func color(_ light: UInt32, _ dark: UInt32) -> Color {
@@ -66,7 +67,6 @@ struct Avatar: View {
     }
 }
 
-/// An amber message about something that needs the user's attention.
 /// The app's bird, on sign-in and first sync.
 struct PipLogo: View {
     var body: some View {
@@ -78,9 +78,11 @@ struct PipLogo: View {
     }
 }
 
+/// An amber message about something that needs the user's attention.
 struct WarningCard: View {
     let title: String
     let detail: String
+    var opensMore = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -90,7 +92,9 @@ struct WarningCard: View {
                 Text(detail).font(.footnote)
             }
             Spacer(minLength: 0)
+            if opensMore { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).frame(maxHeight: .infinity) }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(Theme.warningText)
         .padding(14)
         .background(Theme.warningFill, in: .rect(cornerRadius: 20))

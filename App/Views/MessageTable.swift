@@ -6,6 +6,8 @@ import UIKit
 /// scroll views don't guarantee.
 struct MessageTable<RowView: View>: UIViewRepresentable {
     let rows: [ConversationRow]
+    /// The row to open at, when it isn't the latest message.
+    var focusedRowId: String?
     /// Increase to scroll to the latest message.
     let scrollToLatest: Int
     let onLatestVisible: (Bool) -> Void
@@ -45,6 +47,7 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
         private var rows: [String: ConversationRow] = [:]
         private var order: [String] = []
         private var scrollRequest = 0
+        private var focusedRowId: String?
         private var reportedLatestVisible: Bool?
 
         init(_ parent: MessageTable) {
@@ -80,6 +83,8 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
 
             let changed = newOrder.filter { id in rows[id].map { $0 != newRows[id] } ?? false }
             let isFirstLoad = order.isEmpty && !newOrder.isEmpty
+            let isFocusing = parent.focusedRowId != nil && parent.focusedRowId != focusedRowId
+            focusedRowId = parent.focusedRowId
             rows = newRows
             order = newOrder
 
@@ -88,13 +93,17 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
             snapshot.appendItems(newOrder)
             snapshot.reconfigureItems(changed)
 
-            if isFirstLoad {
+            if isFocusing, let index = newOrder.firstIndex(where: { $0 == focusedRowId }) {
+                source?.apply(snapshot, animatingDifferences: false)
+                table.layoutIfNeeded()
+                table.scrollToRow(at: IndexPath(row: index, section: 0), at: .middle, animated: false)
+            } else if isFirstLoad {
                 source?.apply(snapshot, animatingDifferences: false)
                 if let index = newOrder.firstIndex(where: { if case .unread? = newRows[$0] { true } else { false } }) {
                     table.layoutIfNeeded()
                     table.scrollToRow(at: IndexPath(row: index, section: 0), at: .bottom, animated: false)
                 }
-            } else if isAtLatest(table) {
+            } else if isAtLatest(table), focusedRowId == nil {
                 source?.apply(snapshot, animatingDifferences: !UIAccessibility.isReduceMotionEnabled)
             } else {
                 keepingPosition(in: table) { source?.apply(snapshot, animatingDifferences: false) }

@@ -35,7 +35,7 @@ final class ServerTests: XCTestCase {
         let account = try await signIn()
         let inbox = try await Inbox(account: account)
         await inbox.resume()
-        try await wait("all chats") { inbox.chats.count == 7 && inbox.chats.allSatisfy { !$0.preview.isEmpty } }
+        try await wait("all chats") { inbox.chats.count == 8 && inbox.chats.allSatisfy { !$0.preview.isEmpty } }
         try await wait("unread count") { inbox.chats.first { $0.name == "Alice Martin" }?.unreadCount == 2 }
 
         let visible = inbox.chats.filter { !$0.isBridgeChat }
@@ -58,7 +58,7 @@ final class ServerTests: XCTestCase {
         let restored = try await MatrixAccount.restore(stored)
         let restoredInbox = try await Inbox(account: restored)
         await restoredInbox.resume()
-        try await wait("chats after restoring") { restoredInbox.chats.count == 7 }
+        try await wait("chats after restoring") { restoredInbox.chats.count == 8 }
         await restoredInbox.close()
         await restored.signOut()
         SessionStore.clear()
@@ -180,6 +180,86 @@ final class ServerTests: XCTestCase {
 
         for inbox in [inbox, samInbox] { await inbox.close() }
         for account in [account, samAccount] { await account.signOut() }
+    }
+
+    func testNetworkTroubleAndRecovery() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        try await wait("Instagram trouble") { inbox.problem(with: .instagram)?.kind == .signedOut }
+        XCTAssertNil(inbox.problem(with: .whatsapp))
+        XCTAssertEqual(inbox.problems.map(\.network), [.instagram])
+
+        let botAccount = try await signIn("instagrambot")
+        let botInbox = try await Inbox(account: botAccount)
+        await botInbox.resume()
+        let chat = try await open("Demo", in: botInbox)
+        chat.draft = "State update for demo: `CONNECTED`"
+        await chat.send()
+        try await wait("recovery") { inbox.problem(with: .instagram) == nil }
+        // Leave the server as the interface tests expect it.
+        chat.draft = "State update for demo: `BAD_CREDENTIALS`"
+        await chat.send()
+        try await wait("trouble again") { inbox.problem(with: .instagram) != nil }
+
+        for inbox in [inbox, botInbox] { await inbox.close() }
+        for account in [account, botAccount] { await account.signOut() }
+    }
+
+    func testTyping() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let mine = try await open("Lea Petit", in: inbox)
+        let leaAccount = try await signIn("whatsapp_2")
+        let leaInbox = try await Inbox(account: leaAccount)
+        await leaInbox.resume()
+        let hers = try await open("Demo", in: leaInbox)
+
+        var typing: [String] = []
+        let task = Task { for await names in inbox.typing(in: mine.chat.id) { typing = names } }
+        let room = try XCTUnwrap(try leaAccount.client.getRoom(roomId: hers.chat.id))
+        try await room.typingNotice(isTyping: true)
+        try await wait("typing") { typing == ["Lea Petit"] }
+        try await room.typingNotice(isTyping: false)
+        try await wait("typing stopped") { typing.isEmpty }
+        task.cancel()
+
+        for inbox in [inbox, leaInbox] { await inbox.close() }
+        for account in [account, leaAccount] { await account.signOut() }
+    }
+
+    func testSearchFindsAndOpensOldMessages() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let chat = try await open("Tom Weber", in: inbox)
+        for _ in 0..<12 where messages(chat).count < 120 {
+            await chat.loadHistory()
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        // Indexing runs in the background, so ask again until it has caught up.
+        for _ in 0..<30 where !inbox.search.hits.contains(where: { $0.text == "Message number 17" }) {
+            await inbox.search.search("number 17")
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        XCTAssertFalse(inbox.search.hasFailed)
+        let hit = try XCTUnwrap(inbox.search.hits.first { $0.text == "Message number 17" })
+        XCTAssertEqual(hit.chatId, chat.chat.id)
+        await inbox.search.search("")
+        try await wait("cleared results") { inbox.search.hits.isEmpty }
+
+        let old = try await inbox.openConversation(chat.chat, at: hit.eventId)
+        try await wait("messages around the hit") { self.messages(old).contains { $0.eventId == hit.eventId } }
+        XCTAssertFalse(messages(old).contains { $0.plainText == "Message number 120" })
+        for _ in 0..<12 where !messages(old).contains(where: { $0.plainText == "Message number 120" }) {
+            await old.loadNewer()
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertTrue(messages(old).contains { $0.plainText == "Message number 120" })
+
+        await inbox.close()
+        await account.signOut()
     }
 
     func testHistoryLoadsCompletely() async throws {

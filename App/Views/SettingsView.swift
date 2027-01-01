@@ -18,7 +18,19 @@ struct SettingsView: View {
                 }
                 Section {
                     ForEach(inbox.networks.filter { $0 != .matrix }) { network in
-                        NavigationLink(network.title) { networkPage(network) }
+                        NavigationLink {
+                            NetworkScreen(network: network, inbox: inbox, onOpenChat: onOpenChat)
+                        } label: {
+                            LabeledContent(network.title) {
+                                if inbox.connection == .offline {
+                                    Text("Status unavailable")
+                                } else if inbox.problem(with: network) != nil {
+                                    Label("Needs attention", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warningText)
+                                } else {
+                                    Text("No problems reported")
+                                }
+                            }
+                        }
                     }
                 } header: {
                     Text("Networks")
@@ -44,24 +56,5 @@ struct SettingsView: View {
             }
         }
         .tint(Theme.action)
-    }
-
-    private func networkPage(_ network: Network) -> some View {
-        Form {
-            Section {
-                if let chat = inbox.bridgeChat(for: network) {
-                    Button("Open bridge chat") { onOpenChat(chat) }
-                } else {
-                    Text("No bridge chat found").foregroundStyle(Theme.secondary)
-                }
-            } footer: {
-                Text("If \(network.title) messages stop arriving, the bridge may have been signed out. It explains what happened, and lets you sign in again, in its own chat.")
-            }
-            Section("Privacy") {
-                Text("The bridge on your server decrypts \(network.title) messages to pass them on. Whoever runs the server can read them.")
-                    .font(.subheadline)
-            }
-        }
-        .navigationTitle(network.title)
     }
 }

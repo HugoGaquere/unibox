@@ -29,17 +29,28 @@ final class Conversation {
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var isLoadingHistory = false
     @ObservationIgnored private var hasAllHistory = false
+    @ObservationIgnored private var isLoadingNewer = false
+    @ObservationIgnored private var hasReachedLatest = false
     @ObservationIgnored private var requestedQuotes: Set<String> = []
     /// What the message box held before an edit started.
     @ObservationIgnored private var draftBeforeEdit = ""
 
-    init(chat: Chat, room: Room, account: MatrixAccount) async throws {
+    /// Set when the chat was opened around an older message, for example from search.
+    let focusedEventId: String?
+
+    var messages: [Message] { rows.compactMap(\.message) }
+
+    init(chat: Chat, room: Room, account: MatrixAccount, focusedEventId: String? = nil) async throws {
+        self.focusedEventId = focusedEventId
         self.chat = chat
         self.room = room
         self.account = account
         rules = ChatRules(isBridged: chat.network != .matrix && !chat.isBridgeChat, features: nil)
         timeline = try await room.timelineWithConfiguration(configuration: TimelineConfiguration(
-            focus: .live(hideThreadedEvents: false), filter: .all, internalIdPrefix: nil,
+            focus: focusedEventId.map {
+                .event(eventId: $0, numContextEvents: 40, threadMode: .automatic(hideThreadedEvents: false))
+            } ?? .live(hideThreadedEvents: false),
+            filter: .all, internalIdPrefix: nil,
             dateDividerMode: .daily, trackReadReceipts: .messageLikeEvents, reportUtds: false))
         await observe()
         await restoreDraft()
@@ -62,7 +73,12 @@ final class Conversation {
 
     func close() async {
         await saveDraft()
-        try? await timeline.markAsRead(receiptType: .fullyRead)
+        if focusedEventId == nil { try? await timeline.markAsRead(receiptType: .fullyRead) }
+        stop()
+    }
+
+    /// Ends the live updates and nothing else.
+    func stop() {
         handle?.cancel()
         updatesTask?.cancel()
     }
@@ -74,8 +90,17 @@ final class Conversation {
         isLoadingHistory = false
     }
 
+    /// Loads messages after the ones shown, when the chat was opened around an older one.
+    func loadNewer() async {
+        guard focusedEventId != nil, !isLoadingNewer, !hasReachedLatest else { return }
+        isLoadingNewer = true
+        hasReachedLatest = (try? await timeline.paginateForwards(numEvents: 40)) ?? false
+        isLoadingNewer = false
+    }
+
     /// Call when the latest message is on screen. The other person may see that you read it.
     func markRead() async {
+        guard focusedEventId == nil else { return }
         try? await timeline.markAsRead(receiptType: .read)
         if chat.isMarkedUnread { try? await room.setUnreadFlag(newValue: false) }
     }

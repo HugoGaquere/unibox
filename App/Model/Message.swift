@@ -190,6 +190,8 @@ enum ConversationRow: Identifiable, Equatable {
         }
     }
 
+    var message: Message? { if case .message(let message, _, _) = self { message } else { nil } }
+
     enum Item: Equatable {
         case day(id: String, date: Date)
         case unread(id: String)

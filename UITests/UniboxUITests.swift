@@ -128,6 +128,30 @@ final class UniboxUITests: XCTestCase {
         capture("attach-menu")
     }
 
+    func testSearchAndNetworkWarning() throws {
+        try launch()
+        let warning = text(containing: "Instagram needs attention")
+        XCTAssertTrue(warning.waitForExistence(timeout: 20))
+        warning.tap()
+        XCTAssertTrue(text(containing: "Sign-in needed").waitForExistence(timeout: 5))
+        capture("network")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        capture("search-start")
+        field.typeText("lake")
+        let hit = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Found this lake")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 30))
+        capture("search")
+        hit.tap()
+        XCTAssertTrue(app.buttons["Latest messages"].waitForExistence(timeout: 20))
+        capture("search-hit")
+        app.buttons["Latest messages"].tap()
+        XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
+    }
+
     func testLargeText() throws {
         try launch(textSize: "UICTContentSizeCategoryAccessibilityXL")
         capture("inbox-large-text")

@@ -2,6 +2,8 @@ import SwiftUI
 
 enum Route: Hashable {
     case chat(String)
+    case message(chatId: String, eventId: String)
+    case network(Network)
     case unread, archived, invitations
 }
 
@@ -13,6 +15,7 @@ struct InboxView: View {
     @State private var network: Network?
     @State private var folder = InboxSections.Folder.inbox
     @State private var search = ""
+    @State private var isSearching = false
     @State private var showsSettings = false
     @State private var lastArchived: Chat?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -22,12 +25,14 @@ struct InboxView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            list
-                .navigationTitle(folder == .favourites ? "Favourites" : "Inbox")
-                .toolbarTitleDisplayMode(.inlineLarge)
-                .toolbar { toolbar }
-                .searchable(text: $search, prompt: "Search chats")
-                .navigationDestination(for: Route.self, destination: destination)
+            Group {
+                if isSearching { searchScreen } else { list }
+            }
+            .navigationTitle(isSearching ? "Search" : folder == .favourites ? "Favourites" : "Inbox")
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar { toolbar }
+            .searchable(text: $search, isPresented: $isSearching, prompt: "Search")
+            .navigationDestination(for: Route.self, destination: destination)
         }
         .tint(Theme.action)
         .environment(\.mediaLoader, inbox.media)
@@ -42,33 +47,31 @@ struct InboxView: View {
     private var list: some View {
         let sections = InboxSections(chats: inbox.chats, folder: folder, network: network)
         return List {
-            if search.isEmpty {
-                if inbox.connection == .offline {
-                    WarningCard(title: "You're offline", detail: "Showing saved messages. New ones will arrive when you reconnect.")
-                        .plainRow()
+            if inbox.connection == .offline {
+                WarningCard(title: "You're offline", detail: "Showing saved messages. New ones will arrive when you reconnect.")
+                    .plainRow()
+            } else {
+                networkWarning
+            }
+            if folder == .inbox, !inbox.invites.isEmpty {
+                Button { path.append(.invitations) } label: {
+                    DisclosureRow(title: "Invitations (\(inbox.invites.count))")
                 }
-                if folder == .inbox, !inbox.invites.isEmpty {
-                    Button { path.append(.invitations) } label: {
-                        DisclosureRow(title: "Invitations (\(inbox.invites.count))")
+                .plainRow()
+            }
+            if !sections.unread.isEmpty {
+                SectionTitle("Unread")
+                rows(Array(sections.unread.prefix(Self.unreadPreview)))
+                if sections.unread.count > Self.unreadPreview {
+                    Button { path.append(.unread) } label: {
+                        DisclosureRow(title: "See all \(sections.unread.count) unread chats")
                     }
                     .plainRow()
                 }
-                if !sections.unread.isEmpty {
-                    SectionTitle("Unread")
-                    rows(Array(sections.unread.prefix(Self.unreadPreview)))
-                    if sections.unread.count > Self.unreadPreview {
-                        Button { path.append(.unread) } label: {
-                            DisclosureRow(title: "See all \(sections.unread.count) unread chats")
-                        }
-                        .plainRow()
-                    }
-                }
-                if !sections.recent.isEmpty {
-                    SectionTitle("Recent")
-                    rows(sections.recent)
-                }
-            } else {
-                rows(searchResults)
+            }
+            if !sections.recent.isEmpty {
+                SectionTitle("Recent")
+                rows(sections.recent)
             }
         }
         .listStyle(.plain)
@@ -77,6 +80,32 @@ struct InboxView: View {
         .overlay { emptyState(isEmpty: sections.isEmpty) }
         .overlay(alignment: .bottom) { undoBar }
         .modifier(TopBar { filterBar })
+    }
+
+    /// One warning however many networks have trouble.
+    @ViewBuilder private var networkWarning: some View {
+        let problems = inbox.problems
+        if problems.count == 1, let (network, problem) = problems.first {
+            Button { path.append(.network(network)) } label: {
+                WarningCard(title: problem.title(network), detail: problem.detail, opensMore: true)
+            }
+            .buttonStyle(.plain)
+            .plainRow()
+        } else if problems.count > 1 {
+            Button { showsSettings = true } label: {
+                WarningCard(title: "\(problems.count) networks need attention",
+                            detail: problems.map { $0.network.title }.formatted(.list(type: .and)), opensMore: true)
+            }
+            .buttonStyle(.plain)
+            .plainRow()
+        }
+    }
+
+    private var searchScreen: some View {
+        SearchResults(text: search.trimmingCharacters(in: .whitespaces), chats: searchResults, network: network, inbox: inbox,
+                      onOpen: { path.append($0) }, onClear: { search = "" })
+            .background(Theme.canvas)
+            .modifier(TopBar { filterBar })
     }
 
     private func rows(_ chats: [Chat]) -> some View {
@@ -88,14 +117,18 @@ struct InboxView: View {
     private var searchResults: [Chat] {
         inbox.chats.filter { chat in
             !chat.isInvite && !chat.isBridgeChat && (network == nil || chat.network == network)
-                && chat.name.localizedCaseInsensitiveContains(search)
+                && (search.isEmpty || chat.name.localizedStandardContains(search.trimmingCharacters(in: .whitespaces)))
         }
     }
 
     @ViewBuilder private func destination(_ route: Route) -> some View {
         switch route {
         case .chat(let id):
-            ConversationScreen(inbox: inbox, chatId: id)
+            ConversationScreen(inbox: inbox, chatId: id) { path.append(.network($0)) }
+        case .message(let chatId, let eventId):
+            ConversationScreen(inbox: inbox, chatId: chatId, focusedEventId: eventId) { path.append(.network($0)) }
+        case .network(let network):
+            NetworkScreen(network: network, inbox: inbox) { path.append(.chat($0.id)) }
         case .unread:
             let unread = InboxSections(chats: inbox.chats, folder: folder, network: network).unread
             ChatListScreen(title: "Unread", chats: unread, empty: "No unread chats", inbox: inbox, path: $path)
@@ -169,9 +202,7 @@ struct InboxView: View {
     }
 
     @ViewBuilder private func emptyState(isEmpty: Bool) -> some View {
-        if !search.isEmpty {
-            if searchResults.isEmpty { ContentUnavailableView.search(text: search) }
-        } else if !inbox.hasLoaded {
+        if !inbox.hasLoaded {
             if inbox.connection != .offline {
                 VStack(spacing: 10) {
                     PipLogo().padding(.bottom, 10)

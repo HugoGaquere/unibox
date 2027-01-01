@@ -166,6 +166,27 @@ final class UnitTests: XCTestCase {
         XCTAssertTrue(matrix.canReply && matrix.canReact && matrix.canEdit(sentAt: .distantPast) && matrix.canDelete(sentAt: .distantPast))
     }
 
+    // MARK: - Network health and search
+
+    func testBridgeReports() {
+        func kind(_ text: String) -> NetworkProblem.Kind?? { NetworkProblem.parse(text, date: .now).map { $0?.kind } }
+        XCTAssertEqual(kind("State update for +123: `BAD_CREDENTIALS` (`wa-logged-out`): Signed out"), .some(.signedOut))
+        XCTAssertEqual(kind("State update for demo: TRANSIENT_DISCONNECT not resolved after waiting 3 minutes"), .some(.interrupted))
+        XCTAssertEqual(kind("State update for a: b: `UNKNOWN_ERROR`"), .some(.unknown))
+        XCTAssertEqual(kind("State update for demo: `CONNECTED`"), .some(nil))
+        XCTAssertEqual(kind("You're logged in"), nil)
+        XCTAssertEqual(kind("He said: State update for demo: `BAD_CREDENTIALS`"), nil)
+    }
+
+    func testSearchHighlights() {
+        let text = highlighted("Café, cafe", "cafe")
+        XCTAssertEqual(text.runs.filter { $0.backgroundColor != nil }.map { String(text[$0.range].characters) }, ["Café", "cafe"])
+        XCTAssertEqual(excerpt("short hiking club", around: "club"), "short hiking club")
+        let long = String(repeating: "word ", count: 40) + "needle at the end"
+        XCTAssertTrue(excerpt(long, around: "needle").hasPrefix("…"))
+        XCTAssertTrue(excerpt(long, around: "needle").hasSuffix("needle at the end"))
+    }
+
     // MARK: - Conversation rows
 
     private func message(_ id: String, from sender: String, at seconds: TimeInterval, isOwn: Bool = false) -> ConversationRow.Item {

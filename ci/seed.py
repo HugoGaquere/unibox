@@ -136,4 +136,6 @@ chat("whatsappbot", ["whatsapp_1"],
      [("whatsapp_1", "Still up for a hike on Sunday?"), ("demo", "Absolutely. Where to?"), ("whatsapp_1", photo),
       ("whatsapp_1", "Found this lake near the trail."), ("demo", "Wow. Can we get there by train?"),
       ("whatsapp_1", "Yes, there's one at eight: https://example.org/trains"), ("whatsapp_1", "See you at eight!")])
-print("Seeded 7 chats")
+# Instagram is signed out, as its bridge reports it: the last thing that happened there.
+chat("instagrambot", [], [("instagrambot", "State update for demo: `BAD_CREDENTIALS` (`ig-logged-out`): Signed out")], is_portal=False)
+print("Seeded 8 chats")
