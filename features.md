@@ -42,7 +42,7 @@ App
 - Play voice messages, and record your own with a preview before sending
 - Open videos and files inside the app
 
-### Built, still being tested (next pull request)
+### Built, still being tested ([PR 6](https://github.com/HugoGaquere/unibox/pull/6))
 - Search inside messages, and open a result where it was written
 - Warning when a bridge reports that its network stopped working, with the steps to reconnect
 - Typing indicators in the inbox and in conversations
