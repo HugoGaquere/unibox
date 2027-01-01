@@ -80,6 +80,7 @@ struct ChatDetailsScreen: View {
                 }
             }
         }
+        .headerProminence(.increased)
     }
 
     private func network(_ chat: Chat) -> some View {

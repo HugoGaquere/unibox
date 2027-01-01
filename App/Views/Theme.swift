@@ -14,7 +14,8 @@ enum Theme {
     static let onBadge = color(0xFFFFFF, 0x0B1520)
     static let destructive = color(0xBD2339, 0xFF8E97)
     static let warningText = color(0x884400, 0xFFD092)
-    static let match = color(0xFFE08A, 0x6B5514)
+    static let match = color(0xFFE5A0, 0xFFE5A0)
+    static let matchText = color(0x402610, 0x402610)
     static let warningFill = color(0xFFF0D9, 0x432F20)
 
     static func color(_ light: UInt32, _ dark: UInt32) -> Color {

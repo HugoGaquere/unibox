@@ -66,6 +66,15 @@ final class AppModel {
         phase = .signedOut
     }
 
+    /// Deletes downloaded pictures and files, then opens the inbox again. Messages and drafts stay.
+    func clearMedia() async {
+        guard case .signedIn(let account, let inbox) = phase else { return }
+        phase = .launching
+        await inbox.close()
+        account.deleteMedia()
+        do { try await open(MatrixAccount.restore(account.stored)) } catch { phase = .failed(friendlyMessage(for: error)) }
+    }
+
     func scenePhaseChanged(isActive: Bool, isBackground: Bool) {
         guard case .signedIn(_, let inbox) = phase else { return }
         if isActive { Task { await inbox.resume() } }

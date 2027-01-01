@@ -146,11 +146,18 @@ struct ChatRow: View {
             } else if !typing.isEmpty {
                 Text(typingText(typing, isDirect: chat.isDirect)).foregroundStyle(Theme.action)
             } else {
-                if chat.mentionsMe, chat.isUnread { Text("@ You").foregroundStyle(Theme.action) + Text(" · \(chat.preview)") } else { Text(chat.preview) }
+                latestMessage
             }
         }
         .font(.subheadline)
         .foregroundStyle(needsAttention ? Theme.label : Theme.secondary)
+    }
+
+    private var latestMessage: Text {
+        let mention = chat.mentionsMe && chat.isUnread ? Text("@ You").foregroundStyle(Theme.action) + Text(" · ") : Text("")
+        let author = chat.previewAuthor.map { Text("\($0): ") } ?? Text("")
+        let symbol = chat.previewSymbol.map { Text(Image(systemName: $0)) + Text(" ") } ?? Text("")
+        return mention + author + symbol + Text(chat.previewText)
     }
 
     @ViewBuilder private var time: some View {

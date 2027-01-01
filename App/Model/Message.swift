@@ -258,6 +258,8 @@ enum ConversationRow: Identifiable, Equatable {
                 // A day whose events are all hidden needs no heading.
                 guard let next = visible[safe: index + 1] else { return nil }
                 if case .day = next { return nil }
+                // The heading also tells when the first message of the day was sent.
+                if case .message(let message) = next { return .day(id: id, date: message.date) }
                 return .day(id: id, date: date)
             case .unread(let id):
                 let count = visible[(index + 1)...].count { if case .message(let message) = $0 { !message.isOwn } else { false } }

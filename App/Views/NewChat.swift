@@ -54,6 +54,7 @@ struct NewChatSheet: View {
             } footer: {
                 Text("Pip sends your search to the bridge for the network you choose.")
             }
+            .headerProminence(.increased)
         }
         .overlay {
             if inbox.searchableNetworks.isEmpty {
@@ -170,6 +171,7 @@ private struct PersonSearchForm: View {
                 } footer: {
                     Text(people.count == 1 ? "You'll send messages to this \(network) account." : "Choose an account to open a chat.")
                 }
+                .headerProminence(.increased)
             }
         case .noAnswer:
             trouble("No answer from \(network)", "Your search timed out. Try again or check the bridge chat.")

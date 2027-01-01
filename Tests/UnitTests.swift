@@ -42,7 +42,7 @@ final class UnitTests: XCTestCase {
     // MARK: - Inbox
 
     private func chat(_ id: String, _ network: Network = .whatsapp, unread: Int = 0) -> Chat {
-        Chat(id: id, name: id, network: network, preview: "", date: nil, unreadCount: unread)
+        Chat(id: id, name: id, network: network, previewText: "", date: nil, unreadCount: unread)
     }
 
     func testInboxShowsEachChatOnceWithUnreadFirst() {
@@ -247,6 +247,13 @@ final class UnitTests: XCTestCase {
             XCTAssertTrue(Message.needsNativeApp(text), text)
         }
         XCTAssertFalse(Message.needsNativeApp("Nina named the group Sunday Club"))
+    }
+
+    func testPreviewsNameTheAuthor() {
+        var chat = Chat(id: "a", name: "a", network: .messenger, previewText: "Photo", unreadCount: 0)
+        XCTAssertEqual(chat.preview, "Photo")
+        chat.previewAuthor = "Nina"
+        XCTAssertEqual(chat.preview, "Nina: Photo")
     }
 
     func testUnsupportedMessagesGetAShortTitle() {

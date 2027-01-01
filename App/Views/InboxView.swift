@@ -13,6 +13,7 @@ struct InboxView: View {
     /// True once connecting takes long enough to mention.
     @State private var isSlowToConnect = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// More unread chats than this move behind "See all", so Recent stays in reach.
     private static let unreadPreview = 4
@@ -44,6 +45,14 @@ struct InboxView: View {
             Button("OK") { router.missingApp = nil }
         } message: {
             Text("Check that \(router.missingApp?.title ?? "") is installed.")
+        }
+        .onChange(of: inbox.connection) { old, new in
+            if old != .offline, new == .offline { AccessibilityNotification.Announcement("You're offline").post() }
+        }
+        .onChange(of: inbox.problems.map { $0.network }) { old, new in
+            for network in old where !new.contains(network) {
+                AccessibilityNotification.Announcement("\(network.title) reconnected").post()
+            }
         }
         .task(id: inbox.connection) {
             isSlowToConnect = false
@@ -193,7 +202,15 @@ struct InboxView: View {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Settings", systemImage: "person.crop.circle") { router.showsSettings = true }.tint(Theme.label)
+            Button { router.showsSettings = true } label: {
+                if let me = inbox.me, me.avatar != nil {
+                    Avatar(name: me.name, media: me.avatar, size: 32)
+                } else {
+                    Image(systemName: "person.crop.circle")
+                }
+            }
+            .tint(Theme.label)
+            .accessibilityLabel("Settings")
         }
         if #available(iOS 26, *) {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -235,7 +252,7 @@ struct InboxView: View {
     private func chip(_ title: String, value: Network?) -> some View {
         let isSelected = network == value
         return Button {
-            withAnimation(.easeInOut(duration: 0.18)) { network = value }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { network = value }
         } label: {
             Text(title)
                 .font(.subheadline.weight(.medium))
@@ -366,6 +383,8 @@ private struct ChatListScreen: View {
 
 private struct InvitationsScreen: View {
     let inbox: Inbox
+    @Environment(Router.self) private var router
+    @State private var declining: Chat?
 
     var body: some View {
         List(inbox.invites) { chat in
@@ -378,15 +397,27 @@ private struct InvitationsScreen: View {
                     }
                 }
                 HStack {
-                    Button("Accept") { Task { await inbox.accept(chat) } }.buttonStyle(.borderedProminent).foregroundStyle(Theme.onAction)
-                    Button("Decline", role: .destructive) { Task { await inbox.decline(chat) } }.buttonStyle(.bordered)
+                    Button("Accept") { accept(chat) }.buttonStyle(.borderedProminent).foregroundStyle(Theme.onAction)
+                    Button("Decline", role: .destructive) { declining = chat }.buttonStyle(.bordered)
                 }
             }
             .padding(.vertical, 6)
         }
         .listStyle(.plain)
         .overlay { if inbox.invites.isEmpty { ContentUnavailableView("No invitations", systemImage: "envelope") } }
+        .confirmationDialog("Decline this invitation?", isPresented: isPresent($declining), titleVisibility: .visible, presenting: declining) { chat in
+            Button("Decline", role: .destructive) { Task { await inbox.decline(chat) } }
+        } message: { chat in
+            Text("You won't join \(chat.name) unless you're invited again.")
+        }
         .navigationTitle("Invitations")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func accept(_ chat: Chat) {
+        Task {
+            await inbox.accept(chat)
+            if await inbox.waitForChat(chat.id) { router.open(.chat(chat.id)) }
+        }
     }
 }

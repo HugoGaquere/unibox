@@ -175,6 +175,8 @@ private struct ConversationView: View {
         conversation.focusedEventId.flatMap { eventId in conversation.messages.first { $0.eventId == eventId }?.id }
     }
 
+    private var failedCount: Int { conversation.messages.count { $0.sendState == .failed } }
+
     private func showLatest() {
         if isFocused { onShowLatest() } else { scrollToLatest += 1 }
     }
@@ -201,6 +203,10 @@ private struct ConversationView: View {
             if phase == .background { Task { await conversation.saveDraft() } }
         }
         .onChange(of: conversation.mode) { _, mode in if mode != .new { isWriting = true } }
+        .sensoryFeedback(.error, trigger: failedCount) { old, new in new > old }
+        .onChange(of: failedCount) { old, new in
+            if new > old { AccessibilityNotification.Announcement("Message failed to send").post() }
+        }
         .confirmationDialog("Delete this message?", isPresented: isPresent($messageToDelete), titleVisibility: .visible,
                             presenting: messageToDelete) { message in
             Button("Delete for everyone", role: .destructive) {

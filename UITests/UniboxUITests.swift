@@ -101,6 +101,15 @@ final class UniboxUITests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         capture("settings")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Storage")).firstMatch.tap()
+        XCTAssertTrue(text(containing: "Used on this iPhone").waitForExistence(timeout: 10))
+        capture("storage")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Appearance")).firstMatch.tap()
+        app.buttons["Dark"].tap()
+        capture("appearance-dark")
+        app.buttons["System"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Close"].tap()
 
         // A running app doesn't always follow the change.

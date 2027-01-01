@@ -73,8 +73,10 @@ struct MessageRow: View {
                     Text(message.senderName).font(.footnote.weight(.semibold)).foregroundStyle(Theme.action)
                         .padding(.leading, 14)
                 }
-                bubble(message)
-                if !message.reactions.isEmpty { reactions(message) }
+                CornerLayout(isMirrored: message.isOwn) {
+                    bubble(message)
+                    if !message.reactions.isEmpty { reactions(message) }
+                }
                 status(message)
             }
             .containerRelativeWidth(typeSize.isAccessibilitySize ? 0.95 : 0.8, alignment: message.isOwn ? .trailing : .leading)
@@ -232,8 +234,9 @@ struct MessageRow: View {
                         .font(.footnote)
                         .padding(.horizontal, 9)
                         .frame(minHeight: 28)
-                        .background(reaction.isMine ? Theme.action.opacity(0.18) : Theme.incoming, in: .capsule)
-                        .overlay(Capsule().strokeBorder(reaction.isMine ? Theme.action : .clear))
+                        .background(reaction.isMine ? Theme.action.opacity(0.18) : .clear, in: .capsule)
+                        .background(Theme.conversation, in: .capsule)
+                        .overlay(Capsule().strokeBorder(reaction.isMine ? Theme.action : Theme.rule))
                         .contentShape(.rect.inset(by: -8))
                 }
                 .buttonStyle(.plain)
@@ -324,10 +327,38 @@ struct MessageRow: View {
     }
 
     private static func dayText(_ date: Date) -> String {
-        if Calendar.current.isDateInToday(date) { return "Today" }
-        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(date) { return "Today, \(time)" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday, \(time)" }
         let isThisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-        return date.formatted(isThisYear ? .dateTime.weekday(.wide).day().month(.wide) : .dateTime.day().month(.wide).year())
+        let day = date.formatted(isThisYear ? .dateTime.weekday(.wide).day().month(.wide) : .dateTime.day().month(.wide).year())
+        return "\(day), \(time)"
+    }
+}
+
+/// A bubble with its reactions on the lower corner, towards the middle of the screen. Reactions wider than the bubble
+/// start at its edge, so that the bubble never moves.
+private struct CornerLayout: Layout {
+    let isMirrored: Bool
+    private static let overlap: CGFloat = 10
+    private static let overhang: CGFloat = 12
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let bubble = subviews.first?.sizeThatFits(proposal) else { return .zero }
+        guard subviews.count > 1 else { return bubble }
+        let reactions = subviews[1].sizeThatFits(proposal)
+        return CGSize(width: max(bubble.width, reactions.width), height: bubble.height + reactions.height - Self.overlap)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let bubble = subviews.first else { return }
+        let size = bubble.sizeThatFits(proposal)
+        bubble.place(at: CGPoint(x: isMirrored ? bounds.maxX - size.width : bounds.minX, y: bounds.minY), proposal: ProposedViewSize(size))
+        guard subviews.count > 1 else { return }
+        let reactions = subviews[1].sizeThatFits(proposal)
+        let indent = max(0, size.width + Self.overhang - reactions.width)
+        subviews[1].place(at: CGPoint(x: isMirrored ? bounds.maxX - indent - reactions.width : bounds.minX + indent,
+                                      y: bounds.minY + size.height - Self.overlap), proposal: ProposedViewSize(reactions))
     }
 }
 

@@ -148,6 +148,7 @@ func highlighted(_ text: String, _ query: String) -> AttributedString {
             if let lower = AttributedString.Index(range.lowerBound, within: result),
                let upper = AttributedString.Index(range.upperBound, within: result) {
                 result[lower..<upper].backgroundColor = Theme.match
+                result[lower..<upper].foregroundColor = Theme.matchText
             }
             start = range.upperBound
         }

@@ -11,6 +11,8 @@ final class Inbox {
     private(set) var chats: [Chat] = []
     private(set) var hasLoaded = false
     private(set) var connection: Connection = .connecting
+    /// Your own name and picture.
+    private(set) var me: Member?
 
     /// The chats where bridges report trouble, kept open to notice it.
     private var bridgeConversations: [Network: Conversation] = [:]
@@ -41,6 +43,13 @@ final class Inbox {
         roomList = try await syncService.roomListService().allRooms()
         observeChats()
         observeConnection()
+        tasks.append(Task { [weak self] in await self?.loadProfile() })
+    }
+
+    private func loadProfile() async {
+        let id = account.stored.userId
+        guard let profile = try? await account.client.getProfile(userId: id) else { return }
+        me = Member(id: id, name: profile.displayName ?? id, avatar: profile.avatarUrl.map(Media.init(avatarUrl:)), isMe: true)
     }
 
     /// Networks to filter by, in a fixed order.
@@ -285,6 +294,7 @@ final class Inbox {
                         self.indexing = self.account.client.runSearchBackfill(strategy: .foreground)
                     }
                     if let bridges = self?.bridges { Task { await bridges.update() } }
+                    if let self, self.me == nil { Task { await self.loadProfile() } }
                     // A lost connection pauses sending; this lets waiting messages go out.
                     await self?.account.client.enableAllSendQueues(enable: true)
                 case .offline, .error: self?.connection = .offline

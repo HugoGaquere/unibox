@@ -1,60 +1,253 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     let inbox: Inbox
     let account: MatrixAccount
     let onOpenChat: (Chat) -> Void
 
-    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var confirmsSignOut = false
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @State private var storage: MatrixAccount.Storage?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Account") {
-                    LabeledContent("Signed in as", value: account.stored.userId)
-                    LabeledContent("Server", value: account.stored.homeserverUrl)
+                Section {
+                    NavigationLink { AccountScreen(inbox: inbox, account: account) } label: {
+                        HStack(spacing: 14) {
+                            Avatar(name: name, media: inbox.me?.avatar, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).font(.headline)
+                                Text(account.stored.userId).font(.subheadline).foregroundStyle(Theme.secondary)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                if !networks.isEmpty {
+                    Section("Networks") { ForEach(networks) { networkRow($0) } }.headerProminence(.increased)
                 }
                 Section {
-                    ForEach(inbox.networks.filter { $0 != .matrix }) { network in
-                        NavigationLink {
-                            NetworkScreen(network: network, inbox: inbox, onOpenChat: onOpenChat)
+                    NavigationLink { AppearanceScreen() } label: {
+                        LabeledContent { Text(appearance.title) } label: { Label("Appearance", systemImage: "moon") }
+                    }
+                    NavigationLink { StorageScreen(account: account) } label: {
+                        LabeledContent {
+                            if let storage { Text(storage.total.formatted(.byteCount(style: .file))) }
                         } label: {
-                            LabeledContent(network.title) {
-                                if inbox.connection == .offline {
-                                    Text("Status unavailable")
-                                } else if inbox.problem(with: network) != nil {
-                                    Label("Needs attention", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warningText)
-                                } else {
-                                    Text("No problems reported")
-                                }
-                            }
+                            Label("Storage", systemImage: "internaldrive")
                         }
                     }
                 } header: {
-                    Text("Networks")
+                    Text("Preferences")
                 } footer: {
-                    Text("Favourites, mute and archive apply in Pip only.")
+                    Text("Favourites, muted chats and the archive are managed in Pip.")
                 }
-                Section {
-                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-                    Button("Sign out", role: .destructive) { confirmsSignOut = true }
-                        .foregroundStyle(Theme.destructive)
-                }
+                .headerProminence(.increased)
+                Section { SignOutButton() }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } } }
-            .confirmationDialog("Sign out of Pip?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
-                Button("Sign out", role: .destructive) {
-                    dismiss()
-                    Task { await model.signOut() }
-                }
-            } message: {
-                Text("This removes saved messages and drafts from this iPhone. Your chats stay on your server.")
-            }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() }.tint(Theme.label) } }
+            .task { storage = await account.storage() }
         }
         .tint(Theme.action)
+        .environment(\.mediaLoader, inbox.media)
+    }
+
+    private var name: String { inbox.me?.name ?? account.stored.userId }
+    private var networks: [Network] { inbox.networks.filter { $0 != .matrix } }
+
+    private func networkRow(_ network: Network) -> some View {
+        let needsAttention = inbox.connection != .offline && inbox.problem(with: network) != nil
+        return NavigationLink {
+            NetworkScreen(network: network, inbox: inbox, onOpenChat: onOpenChat)
+        } label: {
+            LabeledContent {
+                Text(inbox.connection == .offline ? "Status unavailable" : needsAttention ? "Needs attention" : "No problems reported")
+                    .foregroundStyle(needsAttention ? Theme.warningText : Theme.secondary)
+            } label: {
+                Label {
+                    Text(network.title)
+                } icon: {
+                    Image(systemName: needsAttention ? "exclamationmark.triangle" : "link")
+                        .foregroundStyle(needsAttention ? Theme.warningText : Theme.action)
+                }
+            }
+        }
+    }
+}
+
+private struct SignOutButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var isConfirming = false
+
+    var body: some View {
+        Button("Sign out", role: .destructive) { isConfirming = true }
+            .foregroundStyle(Theme.destructive)
+            .alert("Sign out of Pip?", isPresented: $isConfirming) {
+                Button("Cancel", role: .cancel) {}
+                Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+            } message: {
+                Text("This removes local chat data from this iPhone. Make sure you can restore encrypted history before signing out.")
+            }
+    }
+}
+
+private struct AccountScreen: View {
+    let inbox: Inbox
+    let account: MatrixAccount
+
+    var body: some View {
+        let name = inbox.me?.name ?? account.stored.userId
+        Form {
+            VStack(spacing: 6) {
+                Avatar(name: name, media: inbox.me?.avatar, size: 102).padding(.bottom, 6)
+                Text(name).font(.title2.bold())
+                Text(account.stored.userId).font(.subheadline).foregroundStyle(Theme.secondary).textSelection(.enabled)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+            Section {
+                LabeledContent("Server", value: URL(string: account.stored.homeserverUrl)?.host() ?? account.stored.homeserverUrl)
+                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+            }
+            Section { SignOutButton() }
+        }
+        .navigationTitle("Account")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Whether Pip is light or dark.
+enum Appearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    static let key = "appearance"
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+
+    /// Set on the windows, because sheets don't always follow SwiftUI's own setting.
+    @MainActor
+    func apply() {
+        let style: UIUserInterfaceStyle = switch self {
+        case .system: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = style }
+        }
+    }
+}
+
+private struct AppearanceScreen: View {
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(Appearance.allCases) { choice in
+                    Button { appearance = choice } label: {
+                        HStack {
+                            Text(choice.title).foregroundStyle(choice == appearance ? Theme.action : Theme.label)
+                            Spacer()
+                            if choice == appearance {
+                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.action).accessibilityHidden(true)
+                            }
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(choice == appearance ? .isSelected : [])
+                }
+            } header: {
+                Text("Theme")
+            } footer: {
+                Text("System follows the appearance of your iPhone.")
+            }
+            .headerProminence(.increased)
+            Section("Preview") {
+                VStack(spacing: 8) {
+                    bubble("Still up for a hike on Sunday?", isOwn: false)
+                    bubble("Absolutely. Where to?", isOwn: true)
+                }
+                .padding(.vertical, 8)
+                .listRowBackground(Theme.conversation)
+            }
+            .headerProminence(.increased)
+        }
+        .navigationTitle("Appearance")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func bubble(_ text: String, isOwn: Bool) -> some View {
+        Text(text)
+            .foregroundStyle(isOwn ? Theme.onAction : Theme.label)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 10)
+            .background(isOwn ? Theme.action : Theme.incoming, in: .rect(cornerRadius: 21))
+            .frame(maxWidth: .infinity, alignment: isOwn ? .trailing : .leading)
+    }
+}
+
+private struct StorageScreen: View {
+    let account: MatrixAccount
+
+    @Environment(AppModel.self) private var model
+    @State private var storage: MatrixAccount.Storage?
+    @State private var isConfirming = false
+
+    var body: some View {
+        Form {
+            if let storage {
+                VStack(spacing: 4) {
+                    Text(size(storage.total)).font(.largeTitle.bold())
+                    Text("Used on this iPhone").foregroundStyle(Theme.secondary)
+                    bar(storage).padding(.top, 14)
+                }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .accessibilityElement(children: .combine)
+                Section {
+                    LabeledContent { Text(size(storage.media)) } label: { Label("Cached media", systemImage: "photo") }
+                    LabeledContent { Text(size(storage.messages)) } label: { Label("Messages and index", systemImage: "internaldrive") }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            }
+            Section {
+                Button("Clear media cache", role: .destructive) { isConfirming = true }
+                    .foregroundStyle(Theme.destructive)
+                    .confirmationDialog("Clear media cache?", isPresented: $isConfirming, titleVisibility: .visible) {
+                        Button("Clear media cache", role: .destructive) { Task { await model.clearMedia() } }
+                    } message: {
+                        Text("Pip opens your inbox again afterwards.")
+                    }
+            } footer: {
+                Text("This removes downloaded copies from this iPhone. You'll need a connection to download them again. Your messages and drafts stay here.")
+            }
+        }
+        .navigationTitle("Storage")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { storage = await account.storage() }
+    }
+
+    private func size(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file)) }
+
+    private func bar(_ storage: MatrixAccount.Storage) -> some View {
+        GeometryReader { area in
+            let share = storage.total > 0 ? CGFloat(storage.media) / CGFloat(storage.total) : 0
+            HStack(spacing: 3) {
+                Theme.action.frame(width: max(0, (area.size.width - 3) * share))
+                Theme.action.opacity(0.5)
+            }
+        }
+        .frame(height: 16)
+        .clipShape(.capsule)
+        .accessibilityHidden(true)
     }
 }

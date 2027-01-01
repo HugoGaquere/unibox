@@ -6,7 +6,12 @@ struct Chat: Identifiable, Hashable {
     let id: String
     var name: String
     var network: Network
-    var preview: String
+    /// The latest message, without who sent it.
+    var previewText: String
+    /// "You", or the sender's first name in a group.
+    var previewAuthor: String?
+    /// Stands for a photo, a voice message and so on.
+    var previewSymbol: String?
     var date: Date?
     var isLatestOwn = false
     var unreadCount: Int
@@ -26,6 +31,9 @@ struct Chat: Identifiable, Hashable {
     var avatar: Media?
     /// Unsent text, shown instead of the latest message.
     var draft: String?
+
+    /// The latest message in words, such as "Nina: Photo".
+    var preview: String { [previewAuthor, previewText].compactMap { $0 }.joined(separator: ": ") }
 
     var isUnread: Bool { unreadCount > 0 || isMarkedUnread }
 
@@ -91,21 +99,25 @@ extension Chat {
         mentionsMe = (info?.numUnreadMentions ?? 0) > 0
         isLatestOwn = false
         switch latest {
-        case .remote(let timestamp, _, let isOwn, _, let content):
+        case .remote(let timestamp, _, let isOwn, let profile, let content):
             isLatestOwn = isOwn
             // The count leaves out muted chats.
             if unreadCount > 0, !isOwn, content.mentions(room.ownUserId()) { mentionsMe = true }
-            preview = (isOwn ? "You: " : "") + content.previewText
+            previewAuthor = isOwn ? "You" : isDirect ? nil : profile.nameAndAvatar.name?.firstWord
+            previewText = content.previewText
+            previewSymbol = content.previewSymbol
             date = Date(matrixTimestamp: timestamp)
         case .local(let timestamp, _, _, let content, _):
             isLatestOwn = true
-            preview = "You: " + content.previewText
+            previewAuthor = "You"
+            previewText = content.previewText
+            previewSymbol = content.previewSymbol
             date = Date(matrixTimestamp: timestamp)
         case .remoteInvite:
-            preview = "New chat"
+            previewText = "New chat"
             date = nil
         case .none:
-            preview = info?.membership == .invited ? "New chat" : ""
+            previewText = info?.membership == .invited ? "New chat" : ""
             date = nil
         }
     }
@@ -133,6 +145,20 @@ extension TimelineItemContent {
     }
 }
 
+extension TimelineItemContent {
+    var previewSymbol: String? {
+        guard case .msgLike(let content) = self, case .message(let message) = content.kind else { return nil }
+        return switch message.msgType {
+        case .image: "photo"
+        case .video: "video"
+        case .audio(let audio): audio.voice == nil ? "music.note" : "waveform"
+        case .file: "doc"
+        case .location: "mappin.and.ellipse"
+        default: nil
+        }
+    }
+}
+
 extension MsgLikeKind {
     var previewText: String {
         switch self {
@@ -140,7 +166,10 @@ extension MsgLikeKind {
             switch message.msgType {
             case .image: "Photo"
             case .video: "Video"
-            case .audio(let audio): audio.voice == nil ? "Audio" : "Voice message"
+            case .audio(let audio) where audio.voice != nil:
+                // "Voice message · 0:18"
+                (["Voice message"] + [audio.audio?.duration ?? audio.info?.duration].compactMap { $0?.clock }).joined(separator: " · ")
+            case .audio: "Audio"
             case .file: "File"
             case .location: "Location"
             default: message.body

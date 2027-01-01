@@ -10,7 +10,7 @@ struct SharedMediaScreen: View {
         var types: [RoomMessageEventMessageType] {
             switch self {
             case .photos: [.image, .video]
-            case .files: [.file, .audio]
+            case .files: [.file, .audio] // Voice messages are audio.
             case .links: [.text]
             }
         }
@@ -46,6 +46,7 @@ private struct SharedMessages: View {
 
     @Environment(\.mediaLoader) private var loader
     @Environment(\.openURL) private var openURL
+    @Environment(Router.self) private var router
     @State private var source: Conversation?
     @State private var hasFailed = false
     @State private var openedImage: Media?
@@ -58,7 +59,7 @@ private struct SharedMessages: View {
         return source.messages.reversed().filter { message in
             switch message.content {
             case .image, .video: kind == .photos
-            case .file: kind == .files
+            case .file, .voice: kind == .files
             case .text: kind == .links && !message.links.isEmpty
             default: false
             }
@@ -73,11 +74,11 @@ private struct SharedMessages: View {
                     Text(group.title).font(.title3.bold()).padding(.horizontal, 4).padding(.top, 10).accessibilityAddTraits(.isHeader)
                     if kind == .photos {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
-                            ForEach(group.messages) { tile($0) }
+                            ForEach(group.messages) { message in tile(message).contextMenu { showInChat(message) } }
                         }
                         .clipShape(.rect(cornerRadius: 20))
                     } else {
-                        ForEach(group.messages) { row($0) }
+                        ForEach(group.messages) { message in row(message).contextMenu { showInChat(message) } }
                     }
                 }
                 if let source, !source.hasAllHistory, !hasFailed {
@@ -98,9 +99,9 @@ private struct SharedMessages: View {
                 }
             } else if messages.isEmpty, source?.hasAllHistory == true {
                 switch kind {
-                case .photos: ContentUnavailableView("No photos", systemImage: "photo")
-                case .files: ContentUnavailableView("No files", systemImage: "doc")
-                case .links: ContentUnavailableView("No links", systemImage: "link")
+                case .photos: ContentUnavailableView("No shared photos", systemImage: "photo", description: Text("Photos and videos shared here will appear in this tab."))
+                case .files: ContentUnavailableView("No shared files", systemImage: "doc", description: Text("Files shared here will appear in this tab."))
+                case .links: ContentUnavailableView("No shared links", systemImage: "link", description: Text("Links shared here will appear in this tab."))
                 }
             }
         }
@@ -135,9 +136,17 @@ private struct SharedMessages: View {
             Button { openedImage = media } label: { square(media) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Photo, \(message.senderName), \(message.date.formatted(date: .abbreviated, time: .omitted))")
-        case .video(let file, let thumbnail, _, _, _):
+        case .video(let file, let thumbnail, _, let duration, _):
             Button { open(file, id: message.id) } label: {
-                square(thumbnail).overlay { if loadingId == message.id { ProgressView() } else { PlaySymbol() } }
+                square(thumbnail)
+                    .overlay { if loadingId == message.id { ProgressView() } else { PlaySymbol() } }
+                    .overlay(alignment: .bottomTrailing) {
+                        if let duration, duration > 0 {
+                            Text(duration.clock).font(.caption2.monospacedDigit()).foregroundStyle(.white)
+                                .padding(.horizontal, 5).padding(.vertical, 2)
+                                .background(.black.opacity(0.55), in: .capsule).padding(5)
+                        }
+                    }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Video, \(message.senderName), \(message.date.formatted(date: .abbreviated, time: .omitted))")
@@ -162,6 +171,9 @@ private struct SharedMessages: View {
             line(symbol: "doc", title: file.name, detail: details.joined(separator: " · "), isBusy: loadingId == message.id) {
                 open(file, id: message.id)
             }
+        case .voice(let file, let duration, _):
+            line(symbol: "waveform", title: "Voice message", detail: [duration.clock, message.senderName, date].joined(separator: " · "),
+                 isBusy: loadingId == message.id) { open(file, id: message.id) }
         case .text:
             ForEach(Array(message.links.enumerated()), id: \.offset) { _, link in
                 line(symbol: "link", title: link.host() ?? link.absoluteString, detail: link.absoluteString, isBusy: false) { openURL(link) }
@@ -190,11 +202,19 @@ private struct SharedMessages: View {
         .buttonStyle(.plain)
     }
 
+    @ViewBuilder private func showInChat(_ message: Message) -> some View {
+        if let eventId = message.eventId {
+            Button("Show in chat", systemImage: "text.bubble") { router.open(.message(chatId: chat.id, eventId: eventId)) }
+        }
+        if let link = message.links.first, kind == .links { ShareLink(item: link) }
+    }
+
     private func open(_ file: RemoteFile, id: String) {
         guard loadingId == nil, let loader else { return }
         loadingId = id
         Task {
-            do { openedFile = try await loader.download(file) } catch { errorMessage = friendlyMessage(for: error) }
+            // Voice messages from WhatsApp need converting first.
+            do { openedFile = try await file.mimeType.hasPrefix("audio/") ? loader.playable(file) : loader.download(file) } catch { errorMessage = friendlyMessage(for: error) }
             loadingId = nil
         }
     }
