@@ -68,9 +68,9 @@ const scene = photo(1,'lake')
 const heart = `<div class="reaction">${icon('heart',18)}</div>`
 const unread = '<div class="unread">2 new messages</div>'
 const who = (a)=>`<header>${glass(icon('back',23))}<div class="identity">${a?photo(0):''}<div>Maya Bell<div class="networkTitle">WhatsApp</div></div></div>${a?glass(icon('more')):photo(0)}</header>`
-const composer = `<footer>${glass(icon('plus',24))}${glass('Message'+icon('mic',22),'field')}</footer>`
+const studyComposer = `<footer>${glass(icon('plus',24))}${glass('Message'+icon('mic',22),'field')}</footer>`
 const date = '<div class="day">Today, 9:12</div>'
-function conversation(a){
+function conversation(a,dock=studyComposer){
   let timeline
   if(a) timeline = `
     ${date}
@@ -94,7 +94,7 @@ function conversation(a){
       ${unread}
       ${turn(false,'9:40',audio+'Let’s take the early train!')}`
   }
-  return who(a)+`<div class="timeline">${timeline}</div>`+composer
+  return who(a)+`<div class="timeline">${timeline}</div>`+dock
 }
 const [concept='a', screen='inbox']=location.search.slice(1).split('-')
 const main = document.querySelector('main')

@@ -2,7 +2,7 @@
 
 [Core layout and components](README.md) · [Editable sources](mockups/source/README.md)
 
-Choose a feature below. Tap any thumbnail for the full-size board. Later features are proposals, visible only when the corresponding capability ships. The [core boards](mockups/light) show reused screens. [Flow boards](mockups/flows) add new screens and alternatives. **Uppercase captions on state sheets are annotations.** Show only the matching variant in the same slot. A sheet of alternatives is never an extra page in the app. Copy is literal except for interpolated data. The keyboard is omitted to show context. Dock the last strip immediately above it.
+Choose a feature below. Tap any thumbnail for the full-size board. Later features are proposals, visible only when the corresponding capability ships. The [core boards](mockups/light) show reused screens. [Flow boards](mockups/flows) add new screens and alternatives. **Uppercase captions on state sheets are annotations.** Show only the matching variant in the same slot. A sheet of alternatives is never an extra page in the app. Copy is literal except for interpolated data. See [Message box above the keyboard](#message-box-above-the-keyboard) for focused layouts. Other boards leave the keyboard hidden to show more context.
 
 ## Contents
 
@@ -101,7 +101,7 @@ Open Invitations above Unread. Accept joins and opens the room. Decline requires
 
 ### Conversation and groups
 
-Tap the title for Chat details. Reply targets sit above the composer. Long press opens available message actions. Explicit Retry only on confirmed failure. Preserve drafts and the first unread boundary.
+Tap the title for Chat details. The reply excerpt sits inside the field, above the draft. Long press opens available message actions. Explicit Retry only on confirmed failure. Preserve drafts and the first unread boundary.
 
 <table>
 <tr>
@@ -113,6 +113,45 @@ Tap the title for Chat details. Reply targets sit above the composer. Long press
 <td align="center"><a href="mockups/dark/group.png"><img src="mockups/dark/group.png" width="144" alt="Conversation and groups · Dark · Group reply"></a><br>Dark · Group reply</td>
 <td align="center"><a href="mockups/light/message-actions.png"><img src="mockups/light/message-actions.png" width="144" alt="Conversation and groups · Message actions"></a><br>Message actions</td>
 <td align="center"><a href="mockups/light/sending.png"><img src="mockups/light/sending.png" width="144" alt="Conversation and groups · Send states"></a><br>Send states</td>
+</tr>
+</table>
+
+#### Message box above the keyboard
+
+Attach, the field and the trailing action float separately, 16 pt from each side with 8 pt gaps. The bottom of the controls follows the keyboard with a 12 pt gap. The reply or edit preview expands the field upward. At rest leave the last message clear. During scrolling, soften content under both bars. Recording dismisses the keyboard. The last pair combines Reduce Transparency and Increase Contrast.
+
+[Implementation, motion, accessibility and iOS 17–18 fallbacks](GLASS.md#message-box-above-the-keyboard)
+
+<table>
+<tr>
+<td align="center"><a href="mockups/flows/keyboard-empty.png"><img src="mockups/flows/keyboard-empty.png" width="144" alt="Message box · Empty · Light"></a><br>Empty · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-empty-dark.png"><img src="mockups/flows/keyboard-empty-dark.png" width="144" alt="Message box · Empty · Dark"></a><br>Empty · Dark</td>
+<td align="center"><a href="mockups/flows/keyboard-text.png"><img src="mockups/flows/keyboard-text.png" width="144" alt="Message box · Typing · Light"></a><br>Typing · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-text-dark.png"><img src="mockups/flows/keyboard-text-dark.png" width="144" alt="Message box · Typing · Dark"></a><br>Typing · Dark</td>
+</tr>
+<tr>
+<td align="center"><a href="mockups/flows/keyboard-six.png"><img src="mockups/flows/keyboard-six.png" width="144" alt="Message box · Six lines · Light"></a><br>Six lines · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-six-dark.png"><img src="mockups/flows/keyboard-six-dark.png" width="144" alt="Message box · Six lines · Dark"></a><br>Six lines · Dark</td>
+<td align="center"><a href="mockups/flows/keyboard-reply.png"><img src="mockups/flows/keyboard-reply.png" width="144" alt="Message box · Reply · Light"></a><br>Reply · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-reply-dark.png"><img src="mockups/flows/keyboard-reply-dark.png" width="144" alt="Message box · Reply · Dark"></a><br>Reply · Dark</td>
+</tr>
+<tr>
+<td align="center"><a href="mockups/flows/keyboard-edit.png"><img src="mockups/flows/keyboard-edit.png" width="144" alt="Message box · Edit · Light"></a><br>Edit · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-edit-dark.png"><img src="mockups/flows/keyboard-edit-dark.png" width="144" alt="Message box · Edit · Dark"></a><br>Edit · Dark</td>
+<td align="center"><a href="mockups/flows/keyboard-mention.png"><img src="mockups/flows/keyboard-mention.png" width="144" alt="Message box · Mentions · Light"></a><br>Mentions · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-mention-dark.png"><img src="mockups/flows/keyboard-mention-dark.png" width="144" alt="Message box · Mentions · Dark"></a><br>Mentions · Dark</td>
+</tr>
+<tr>
+<td align="center"><a href="mockups/flows/keyboard-recording.png"><img src="mockups/flows/keyboard-recording.png" width="144" alt="Message box · Recording · Light"></a><br>Recording · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-recording-dark.png"><img src="mockups/flows/keyboard-recording-dark.png" width="144" alt="Message box · Recording · Dark"></a><br>Recording · Dark</td>
+<td align="center"><a href="mockups/flows/keyboard-scroll.png"><img src="mockups/flows/keyboard-scroll.png" width="144" alt="Message box · Scrolling · Light"></a><br>Scrolling · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-scroll-dark.png"><img src="mockups/flows/keyboard-scroll-dark.png" width="144" alt="Message box · Scrolling · Dark"></a><br>Scrolling · Dark</td>
+</tr>
+<tr>
+<td align="center"><a href="mockups/flows/keyboard-ax.png"><img src="mockups/flows/keyboard-ax.png" width="144" alt="Message box · Large text · Light"></a><br>Large text · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-ax-dark.png"><img src="mockups/flows/keyboard-ax-dark.png" width="144" alt="Message box · Large text · Dark"></a><br>Large text · Dark</td>
+<td align="center"><a href="mockups/flows/keyboard-opaque.png"><img src="mockups/flows/keyboard-opaque.png" width="144" alt="Message box · Reduced transparency · Light"></a><br>Reduced transparency · Light</td>
+<td align="center"><a href="mockups/flows/keyboard-opaque-dark.png"><img src="mockups/flows/keyboard-opaque-dark.png" width="144" alt="Message box · Reduced transparency · Dark"></a><br>Reduced transparency · Dark</td>
 </tr>
 </table>
 

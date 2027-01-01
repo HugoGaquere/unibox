@@ -1,5 +1,7 @@
 // Shared drawings, photos, sample data and layout primitives come from studies.js.
 Object.assign(drawings,{
+  camera:'<rect x="2" y="6" width="20" height="15" rx="3"/><path d="M7 6l2-3h6l2 3"/><circle cx="12" cy="13" r="4"/>',
+  file:'<path d="M3 19V5q0-2 2-2h5l3 3h7q2 0 2 2v11q0 2-2 2H5q-2 0-2-2Z M3 9h19"/>',
   right:'<path d="m9 5 7 7-7 7" stroke-width="2.6"/>',
   x:'<path d="M6 6l12 12M6 18 18 6" stroke-width="2.5"/>',
   tick:'<path d="m4 12 5 5L20 6" stroke-width="2.5"/>',
@@ -39,6 +41,7 @@ const toolbar=baseList.slice(baseList.indexOf('<footer>'))
 const list=(name,items)=>set(name,items.map(c=>row(c,true)).join(''))
 const root=inboxTop+list('Unread',chats.filter(c=>c[5]))+list('Recent',chats.filter(c=>!c[5]))+toolbar
 const short=inboxTop+list('Unread',[chats[0],chats[1]])
+const composer = `<footer>${glass(icon("plus",24))}${glass("Message","field")}${glass(icon("mic",22),"mic")}</footer>`
 const chatHead=who(true)
 const msg=(s,c='')=>`<div class="bubble ${c}">${s}</div>`
 const receipt=(s,c='')=>`<div class="receipt ${c}">${s}</div>`
@@ -48,7 +51,8 @@ const timeLine=(s)=>`<div class="timeline">${s}</div>`
 const groupHead=chatHead.replace('Maya Bell','Sunday Club').replace('WhatsApp','Messenger · 6 people').replace(photo(0),photo(6))
 const groupMsg=(n,who,what)=>`<div class="groupMsg">${photo(n)}<div><small>${who}</small>${msg(what)}</div></div>`
 const groupText=timeLine(date+groupMsg(5,'Theo','Meet by the fountain at ten?')+msg('I’ll be there a little early.','mine')+groupMsg(2,'Eli','I’ll bring the pastries.')+groupMsg(7,'Nina',quote('Theo','Meet by the fountain at ten?')+'That works for me.')+groupMsg(7,'','Who’s bringing coffee?'))
-const groupComposer=`<aside>${quote('Nina','Who’s bringing coffee?')}${icon('x',20)}</aside><footer>${glass(icon('plus'))}${glass('I’ll bring a flask.','field draft')}${send}</footer>`
+const fieldContext=(who,text)=>'<div class="fieldContext">'+quote(who,text)+icon('x',17)+'</div>'
+const groupComposer='<footer>'+glass(icon('plus'))+glass(fieldContext('Nina','Who’s bringing coffee?')+'I’ll bring a flask.','field draft contextField')+send+'</footer>'
 const spot=(name,symbol='x')=>glass(icon('search',21)+name+icon(symbol,17),'search active')
 const endSearch=(value)=>`<footer>${spot(value)}${close}</footer>`
 const menu=(rows,cls='')=>`<div class="pop ${cls}">${rows.map(([t,s,c])=>line(t,'','',s?icon(s,20):'',c)).join('')}</div>`
@@ -67,7 +71,7 @@ const snippet=(n,name,network,t,text)=>`<div class="result">${photo(n)}<div><div
 const actNative=line('Open in Messenger','','','','tint')
 const screens={
   inbox:root,
-  chat:conversation(true),
+  chat:conversation(true,composer),
   group:groupHead+groupText+groupComposer,
   'filters':overlay(root,networksMenu),
   'chat-actions':overlay(root,`<section>${row(chats[0],true)}</section>`+menu([['Mark as read','tick'],['Remove favourite','star'],['Mute','mute'],['Archive','archive']]),'actions'),
@@ -79,7 +83,7 @@ const screens={
   error:titleBar('Inbox',profile)+empty('alert','Can’t load chats','Your server isn’t responding. Check your connection and try again.','Try again'),
   'sign-in':`<div class="welcome">${logo}<h1>Pip</h1>Sign in to your Matrix server.</div>`+set('',line('Server','matrix.example.org','','','input')+line('Username','robin','','','input')+line('Password','••••••••••••','','','input'))+button('Sign in')+note('Your password goes to your Matrix server. Pip doesn’t save it.'),
   sync:`<div class="welcome">${logo}<h1>Syncing chats</h1><p>Recent chats will appear first. Older messages may take longer.</p>${spin}</div>`,
-  'message-actions':overlay(conversation(true),`<div class="reactbar">${icon('heart',26)}<span>👍</span><span>😂</span><span>😮</span><span>😢</span>${icon('plus')}</div>`+msg('Wow. Can we get there by train?','mine')+menu([['Reply','reply'],['Copy','copy'],['Edit','edit'],['Delete','trash','bad break']]),'messagePop'),
+  'message-actions':overlay(conversation(true,composer),`<div class="reactbar">${icon('heart',26)}<span>👍</span><span>😂</span><span>😮</span><span>😢</span>${icon('plus')}</div>`+msg('Wow. Can we get there by train?','mine')+menu([['Reply','reply'],['Copy','copy'],['Edit','edit'],['Delete','trash','bad break']]),'messagePop'),
   'sending':chatHead+timeLine(date+msg('I’ll book the tickets now.')+receipt('Edited','left')+msg('Message deleted','deleted')+msg('I’ll get the return tickets.','mine')+receipt('Sent to server 9:32')+banner('WhatsApp couldn’t send this','Open the bridge chat for details.')+msg('Can you try the 7:45?','mine')+receipt('Failed to send','bad')+'<div class="retry">Retry <span>Delete</span></div>'+msg('The later one works too.','mine')+receipt('Sending…'))+composer,
   'media':nav('Maya Bell',close,glass(icon('more')))+'<center>Today, 9:28</center>'+photo(1,'full')+`<footer>${glass(icon('share'))}${glass(icon('expand'))}</footer>`,
   search:titleBar('Search')+networkScope+set('Chats',person(6,'Sunday '+mark('Club'),'Messenger'))+set('People',person(2,'Eli Brooks','@eli.'+mark('club')+'  ·  Instagram'))+set('Messages',snippet(0,'Maya Bell','WA','Yesterday','Is the hiking '+mark('club')+' still meeting?')+snippet(5,'Theo Costa','Msg','Tue','I left my bag at the '+mark('club')+'.'))+note('Indexing messages on this iPhone… Older messages may be missing.')+endSearch('club'),
@@ -109,7 +113,7 @@ Object.assign(screens,{
   'filtered':inboxTop.replace('<span>Messenger','<span class=selected>Messenger')+set('Recent',mutedRow+row(chats[4],true))+toolbar,
   'swipe':short.replace('</section>',swipe+'</section>')+set('Recent',mutedRow+row(chats[4],true)+row(chats[5],true))+toolbar,
   many:inboxTop+set('Unread',many.map(c=>row(c,true)).join('')+line('See all 12 unread chats','','',arrow,'more'))+set('Recent',mutedRow)+toolbar,
-  recording:chatHead+clip+timeLine(msg('That’s beautiful!','mine'))+'<small class="pause">Tap stop to review</small><footer>'+glass(icon('trash'))+recording+'</footer>',
+  recording:chatHead+clip+timeLine(msg('That’s beautiful!','mine'))+'<small class="pause">Tap stop to review</small><footer>'+glass(icon('trash'))+recording+glass('<i></i>','stop')+'</footer>',
   'paused-chat':chatHead+lost+clip+note('Draft saved. Reconnect WhatsApp to send.')+'<footer>'+glass('What time should we leave?','field draft')+'</footer>',
   shared:nav('Shared media')+'<div class="tabs"><span>Photos</span><span>Files</span><span>Links</span></div><h2>This week</h2><div class="mosaic">'+[6,1,7].map(n=>photo(n)).join('')+'</div><h2>December</h2><div class="mosaic">'+[4,5,3].map(n=>photo(n)).join('')+'</div>'
 })
