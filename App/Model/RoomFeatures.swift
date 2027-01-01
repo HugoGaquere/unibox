@@ -15,6 +15,18 @@ struct RoomFeatures: Decodable, Equatable {
     var maxTextLength: Int?
     /// By message type, such as `m.image`.
     var file: [String: FileFeatures]?
+    var messageRequest: RequestFeatures?
+
+    /// How a message request can be accepted from outside the network's own app.
+    struct RequestFeatures: Decodable, Equatable {
+        var acceptWithMessage: Int?
+        var acceptWithButton: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case acceptWithMessage = "accept_with_message"
+            case acceptWithButton = "accept_with_button"
+        }
+    }
 
     struct FileFeatures: Decodable, Equatable {
         var caption: Int?
@@ -38,6 +50,7 @@ struct RoomFeatures: Decodable, Equatable {
         case editMaxAge = "edit_max_age"
         case deleteMaxAge = "delete_max_age"
         case maxTextLength = "max_text_length"
+        case messageRequest = "message_request"
     }
 }
 

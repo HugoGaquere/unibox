@@ -14,6 +14,10 @@ struct Message: Identifiable, Equatable {
         case attachment(symbol: String, title: String)
         /// Posted by a bridge, for example when it couldn't pass a message on.
         case bridgeNotice(String)
+        /// Something only the network's own app can show, such as a photo that can be viewed once.
+        case unsupported(String)
+        /// Something that happened in the chat, such as a new name.
+        case event(String)
         case deleted
     }
 
@@ -41,6 +45,10 @@ struct Message: Identifiable, Equatable {
     var date: Date
     var content: Content
     var plainText: String
+    /// The formatted version of the text, when there is one.
+    var html: String?
+    /// The people named in the text.
+    var mentions: [Mention] = []
     var quote: Quote?
     var reactions: [Reaction] = []
     var isEdited = false
@@ -105,8 +113,17 @@ extension Message {
                                 size: file.info?.size.map { Int($0) }, caption: file.caption)
             case .location:
                 content = .attachment(symbol: "mappin.and.ellipse", title: "Location")
-            case .notice where Network.isBridgeBot(event.sender):
+            case .notice(let notice) where Network.isBridgeBot(event.sender):
                 content = .bridgeNotice(message.body)
+                html = notice.formatted?.body
+            case .notice:
+                content = Self.needsNativeApp(message.body) ? .unsupported(message.body) : .event(message.body)
+            case .text(let text):
+                html = text.formatted?.body
+                mentions = MatrixLink.all(in: html ?? "").filter { $0.id.hasPrefix("@") }.map { link in
+                    Mention(userId: link.id, name: link.text.hasPrefix("@") ? String(link.text.dropFirst()) : link.text)
+                }
+                content = .text(Self.linked(message.body, mentions: mentions))
             default:
                 content = .text(Self.linked(message.body))
             }
@@ -147,7 +164,15 @@ extension Message {
 
     private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
-    static func linked(_ text: String) -> AttributedString {
+    /// Bridges describe what they can't pass on in a sentence that names the app, or says what went wrong.
+    static func needsNativeApp(_ notice: String) -> Bool {
+        notice.contains(#/\b(app|call|decrypt(ing)?|unsupported|unrecognized|unknown message|view once)\b/#.ignoresCase())
+    }
+
+    /// The link behind a person's name, which opens their details.
+    static let personScheme = "pip-person"
+
+    static func linked(_ text: String, mentions: [Mention] = []) -> AttributedString {
         var result = AttributedString(text)
         let matches = linkDetector?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
         for match in matches {
@@ -156,6 +181,14 @@ extension Message {
                   let end = AttributedString.Index(range.upperBound, within: result) else { continue }
             result[start..<end].link = url
             result[start..<end].underlineStyle = .single
+        }
+        for (range, mention) in Mention.ranges(of: mentions, in: text) {
+            guard let start = AttributedString.Index(range.lowerBound, within: result),
+                  let end = AttributedString.Index(range.upperBound, within: result),
+                  let id = mention.userId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { continue }
+            result[start..<end].link = URL(string: "\(personScheme):\(id)")
+            result[start..<end].underlineStyle = .single
+            result[start..<end].inlinePresentationIntent = .stronglyEmphasized
         }
         return result
     }

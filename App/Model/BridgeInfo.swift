@@ -9,6 +9,8 @@ import Observation
 @Observable
 final class BridgeInfo {
     private(set) var features: [String: RoomFeatures] = [:]
+    /// Chats from people you aren't connected with, which their network holds back until you accept.
+    private(set) var requests: Set<String> = []
 
     @ObservationIgnored private let homeserver: String
     @ObservationIgnored private let accessToken: String
@@ -51,6 +53,9 @@ final class BridgeInfo {
         for (roomId, room) in changes.rooms ?? [:] {
             for event in room.requiredState ?? [] {
                 if let features = event.features { self.features[roomId] = features }
+                if let isRequest = event.isRequest, isRequest != requests.contains(roomId) {
+                    if isRequest { requests.insert(roomId) } else { requests.remove(roomId) }
+                }
             }
         }
         return true
@@ -59,7 +64,7 @@ final class BridgeInfo {
     // Bridges store these under their own name, which the server's owner chose. Hence any state key.
     private static let query = """
         {"conn_id": "pip-bridges", "lists": {"all": {"ranges": [[0, 9999]], "timeline_limit": 0, \
-        "required_state": [["\(RoomFeatures.eventType)", "*"]]}}}
+        "required_state": [["\(RoomFeatures.eventType)", "*"], ["\(Changes.Bridge.eventType)", "*"]]}}}
         """
 
     struct Changes: Decodable {
@@ -70,15 +75,29 @@ final class BridgeInfo {
 
         struct StateEvent: Decodable {
             var features: RoomFeatures?
+            var isRequest: Bool?
 
             private enum CodingKeys: String, CodingKey { case type, content }
 
             init(from decoder: Decoder) throws {
                 let event = try decoder.container(keyedBy: CodingKeys.self)
-                if try event.decode(String.self, forKey: .type) == RoomFeatures.eventType {
-                    features = try? event.decode(RoomFeatures.self, forKey: .content)
+                switch try event.decode(String.self, forKey: .type) {
+                case RoomFeatures.eventType: features = try? event.decode(RoomFeatures.self, forKey: .content)
+                case Bridge.eventType: isRequest = (try? event.decode(Bridge.self, forKey: .content))?.channel?.isRequest ?? false
+                default: break
                 }
             }
+        }
+
+        /// Which chat on the other network a room mirrors.
+        struct Bridge: Decodable {
+            static let eventType = "m.bridge"
+
+            struct Channel: Decodable {
+                var isRequest: Bool?
+                enum CodingKeys: String, CodingKey { case isRequest = "com.beeper.message_request" }
+            }
+            var channel: Channel?
         }
 
         var pos: String

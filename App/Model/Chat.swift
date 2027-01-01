@@ -19,6 +19,10 @@ struct Chat: Identifiable, Hashable {
     var isBridgeChat = false
     var isDirect = true
     var memberCount = 2
+    /// The other person in a bridged one-to-one chat.
+    var contactId: String?
+    /// Someone named you in a message you haven't read.
+    var mentionsMe = false
     var avatar: Media?
     /// Unsent text, shown instead of the latest message.
     var draft: String?
@@ -77,16 +81,20 @@ extension Chat {
         let bots = max(Int(info?.activeServiceMembersCount ?? 0), network != .matrix && !isBridgeChat ? 1 : 0)
         memberCount = max(0, Int(info?.activeMembersCount ?? 0) - bots)
         isDirect = memberCount <= 2
+        contactId = isDirect && network != .matrix && !isBridgeChat ? others.first { !Network.isBridgeBot($0) } : nil
         // A bridged one-to-one chat often has no picture of its own, so fall back to the contact's.
         let avatarUrl = info?.avatarUrl ?? (isDirect ? info?.heroes.first?.avatarUrl : nil)
         avatar = avatarUrl.map(Media.init(avatarUrl:))
 
         draft = (try? await room.loadComposerDraft(threadRoot: nil))?.plainText
 
+        mentionsMe = (info?.numUnreadMentions ?? 0) > 0
         isLatestOwn = false
         switch latest {
         case .remote(let timestamp, _, let isOwn, _, let content):
             isLatestOwn = isOwn
+            // The count leaves out muted chats.
+            if unreadCount > 0, !isOwn, content.mentions(room.ownUserId()) { mentionsMe = true }
             preview = (isOwn ? "You: " : "") + content.previewText
             date = Date(matrixTimestamp: timestamp)
         case .local(let timestamp, _, _, let content, _):
@@ -110,6 +118,11 @@ extension Date {
 }
 
 extension TimelineItemContent {
+    func mentions(_ userId: String) -> Bool {
+        guard case .msgLike(let content) = self, case .message(let message) = content.kind else { return false }
+        return message.mentions?.userIds.contains(userId) == true
+    }
+
     var previewText: String {
         switch self {
         case .msgLike(let content): content.kind.previewText

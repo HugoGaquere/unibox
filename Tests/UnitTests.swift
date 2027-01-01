@@ -174,6 +174,81 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(changes.rooms?["!b:x"]?.requiredState?.compactMap(\.features).count, 0)
     }
 
+    func testMessageRequestsAreRecognised() throws {
+        let json = #"""
+            {"pos": "1", "rooms": {"!a:x": {"required_state": [
+              {"type": "m.bridge", "state_key": "x/instagram", "content": {"channel": {"id": "1", "com.beeper.message_request": true}}},
+              {"type": "m.bridge", "state_key": "x/instagram", "content": {"channel": {"id": "1"}}}]}}}
+            """#
+        let changes = try JSONDecoder().decode(BridgeInfo.Changes.self, from: Data(json.utf8))
+        XCTAssertEqual(changes.rooms?["!a:x"]?.requiredState?.map(\.isRequest), [true, false])
+    }
+
+    // MARK: - Finding people
+
+    /// The texts come from running mautrix's own formatting code.
+    func testRepliesFromBridgeBots() {
+        let june = #"<code>17841400000000001</code> / <a href="https://matrix.to/#/@instagram_1:example.org">June_Park &amp; co [x]</a>"#
+        let search = BotReply(text: "Search results:\n\n* `17841400000000001` / June_Park & co [x]", html: """
+            <p>Search results:</p>
+            <ul>
+            <li>\(june) - DM portal: <a href="https://matrix.to/#/%21abcDEF_-12:example.org">June Park</a></li>
+            <li><code>lid-123</code> / <a href="https://matrix.to/#/@whatsapp_lid-123:example.org">June &lt;3 Palmer (WA)</a></li>
+            </ul>
+            """)
+        XCTAssertEqual(search, .people([
+            FoundPerson(id: "@instagram_1:example.org", name: "June_Park & co [x]", chatId: "!abcDEF_-12:example.org"),
+            FoundPerson(id: "@whatsapp_lid-123:example.org", name: "June <3 Palmer (WA)"),
+        ]))
+        XCTAssertEqual(BotReply(text: "Search results:", html: nil), .people([]))
+        XCTAssertEqual(BotReply(text: "Found `17841400000000001` / June", html: "Found \(june)"),
+                       .people([FoundPerson(id: "@instagram_1:example.org", name: "June_Park & co [x]")]))
+        let room = #"<a href="https://matrix.to/#/%2131hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM">June</a>"#
+        for text in ["Created chat with `1` / June: June", "You already have a direct chat with `1` / June at June"] {
+            XCTAssertEqual(BotReply(text: text, html: "… \(june) … \(room)"), .chat(id: "!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM"))
+        }
+        XCTAssertEqual(BotReply(text: "Failed to resolve identifier: the server said +1202 is not on WhatsApp", html: nil), .people([]))
+        XCTAssertEqual(BotReply(text: "Failed to search for users: timeout", html: nil), .failed("Failed to search for users: timeout"))
+        XCTAssertEqual(BotReply(text: "You're not logged in", html: nil), .signedOut)
+        XCTAssertNil(BotReply(text: "State update for demo: `CONNECTED`", html: nil))
+    }
+
+    func testPhoneNumbers() {
+        XCTAssertEqual(PersonSearch.phoneNumber("+1 (202) 555-0143"), "+12025550143")
+        XCTAssertEqual(PersonSearch.phoneNumber("0041 22 555 01 43"), "+41225550143")
+        XCTAssertNil(PersonSearch.phoneNumber("202 555 0143"))
+        XCTAssertNil(PersonSearch.phoneNumber("+1 202 call me"))
+        XCTAssertEqual(Network.phoneNumber(of: "@whatsapp_12025550143:x"), "+12025550143")
+        XCTAssertNil(Network.phoneNumber(of: "@whatsapp_lid-123456789:x"))
+        XCTAssertNil(Network.phoneNumber(of: "@instagram_12025550143:x"))
+        XCTAssertEqual(Network.whatsapp.appURL(contactId: "@whatsapp_12025550143:x")?.absoluteString, "whatsapp://send?phone=12025550143")
+        XCTAssertEqual(Network.whatsapp.appURL(contactId: "@whatsapp_lid-1:x")?.absoluteString, "whatsapp://")
+        XCTAssertNil(Network.matrix.appURL())
+    }
+
+    // MARK: - Mentions
+
+    func testMentionsBecomeLinks() {
+        let ann = Mention(userId: "@1:x", name: "Ann"), anna = Mention(userId: "@2:x", name: "Anna Bo")
+        let text = "@Anna Bo & @Ann: <ok> @Annette\n@Ann"
+        XCTAssertEqual(Mention.ranges(of: [ann, anna], in: text).map(\.mention), [anna, ann, ann])
+        let html = Mention.html(text, mentions: [ann, anna])
+        XCTAssertEqual(html, #"<a href="https://matrix.to/#/@2:x">Anna Bo</a> &amp; <a href="https://matrix.to/#/@1:x">Ann</a>: "#
+            + #"&lt;ok&gt; @Annette<br><a href="https://matrix.to/#/@1:x">Ann</a>"#)
+        XCTAssertEqual(MatrixLink.all(in: html).map(\.id), ["@2:x", "@1:x", "@1:x"])
+
+        let links = Message.linked("Hi @Ann, see example.org", mentions: [ann]).runs.compactMap(\.link?.absoluteString)
+        XCTAssertEqual(links, ["pip-person:%401%3Ax", "http://example.org"])
+    }
+
+    func testNoticesThatNeedTheNativeApp() {
+        for text in ["Unsupported message. Use the Instagram app to view.", "Unknown message type, please view it on the WhatsApp app",
+                     "You sent a view once message from another device.", "Decrypting message failed, waiting for sender to re-send..."] {
+            XCTAssertTrue(Message.needsNativeApp(text), text)
+        }
+        XCTAssertFalse(Message.needsNativeApp("Nina named the group Sunday Club"))
+    }
+
     func testUnknownBridgesGetPlainTextAndMatrixGetsEverything() {
         let unknown = ChatRules(isBridged: true, features: nil)
         XCTAssertFalse(unknown.canReply || unknown.canReact || unknown.canEdit(sentAt: .now) || unknown.canDelete(sentAt: .now))

@@ -51,6 +51,13 @@ final class Inbox {
 
     var invites: [Chat] { chats.filter(\.isInvite) }
 
+    /// Message requests, and those hidden in Pip. Hiding uses the same mark as archiving, so it follows the account.
+    var requests: [Chat] { chats.filter { bridges.requests.contains($0.id) && !$0.isArchived && !$0.isInvite } }
+    var hiddenRequests: [Chat] { chats.filter { bridges.requests.contains($0.id) && $0.isArchived } }
+
+    /// Every chat that belongs in the inbox lists: requests wait elsewhere until they are accepted.
+    var acceptedChats: [Chat] { chats.filter { !bridges.requests.contains($0.id) } }
+
     func chat(_ id: String) -> Chat? { chats.first { $0.id == id } }
 
     func bridgeChat(for network: Network) -> Chat? { chats.first { $0.isBridgeChat && $0.network == network } }
@@ -91,6 +98,31 @@ final class Inbox {
             await conversation.loadHistory()
         }
     }
+
+    // MARK: - People
+
+    /// Sends a command to a network's bridge bot. Nil when there was no answer.
+    func ask(_ command: String, on network: Network) async -> BotReply? {
+        try? await bridgeConversations[network]?.ask(command)
+    }
+
+    /// Networks where a person can be looked up.
+    var searchableNetworks: [Network] { Network.allCases.filter { bridgeConversations[$0] != nil } }
+
+    /// Waits for a chat the bridge just created, and accepts it if it came as an invitation.
+    func waitForChat(_ id: String, seconds: Double = 15) async -> Bool {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while Date.now < deadline {
+            if let chat = chat(id) {
+                if !chat.isInvite { return true }
+                await accept(chat)
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return false
+    }
+
+    func people(in chatId: String) async throws -> [Member] { try await roomList.room(roomId: chatId).people() }
 
     // MARK: - Typing
 
@@ -133,6 +165,12 @@ final class Inbox {
         return try await Conversation(chat: chat, room: room, bridges: bridges, focusedEventId: eventId)
     }
 
+    /// Only the messages of some kinds. Call `stop()` when done: unlike a chat, it has no draft or read state to save.
+    func openMessages(of types: [RoomMessageEventMessageType], in chat: Chat) async throws -> Conversation {
+        let room = try roomList.room(roomId: chat.id)
+        return try await Conversation(chat: chat, room: room, bridges: bridges, filter: .onlyMessage(types: types))
+    }
+
     func toggleRead(_ chat: Chat) async {
         await perform(chat) { room in
             if chat.isUnread {
@@ -144,17 +182,23 @@ final class Inbox {
         }
     }
 
-    func setFavourite(_ chat: Chat, _ value: Bool) async {
+    /// Returns false when the server didn't accept the change.
+    @discardableResult
+    func setFavourite(_ chat: Chat, _ value: Bool) async -> Bool {
         await perform(chat) { try await $0.setIsFavourite(isFavourite: value, tagOrder: nil) }
     }
 
-    func setArchived(_ chat: Chat, _ value: Bool) async {
+    /// Returns false when the server didn't accept the change.
+    @discardableResult
+    func setArchived(_ chat: Chat, _ value: Bool) async -> Bool {
         await perform(chat) { try await $0.setIsLowPriority(isLowPriority: value, tagOrder: nil) }
     }
 
-    func setMuted(_ chat: Chat, _ value: Bool) async {
+    /// Returns false when the server didn't accept the change.
+    @discardableResult
+    func setMuted(_ chat: Chat, _ value: Bool) async -> Bool {
         let settings = notifications
-        await perform(chat) { _ in
+        return await perform(chat) { _ in
             if value {
                 try await settings.setRoomNotificationMode(roomId: chat.id, mode: .mute)
             } else {
@@ -173,10 +217,18 @@ final class Inbox {
         if let index = chats.firstIndex(where: { $0.id == id }) { chats[index] = chat }
     }
 
-    private func perform(_ chat: Chat, _ action: (Room) async throws -> Void) async {
-        guard let room = try? roomList.room(roomId: chat.id) else { return }
-        try? await action(room)
+    @discardableResult
+    private func perform(_ chat: Chat, _ action: (Room) async throws -> Void) async -> Bool {
+        guard let room = try? roomList.room(roomId: chat.id) else { return false }
+        let succeeded: Bool
+        do {
+            try await action(room)
+            succeeded = true
+        } catch {
+            succeeded = false
+        }
         await refresh(chat.id)
+        return succeeded
     }
 
     // MARK: - Live updates

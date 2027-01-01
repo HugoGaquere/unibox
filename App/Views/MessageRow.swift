@@ -155,6 +155,8 @@ struct MessageRow: View {
             filled(message) { Label(title, systemImage: symbol) }
         case .deleted:
             filled(message, isMuted: true) { Text("Message deleted").italic() }
+        case .unsupported(let text), .event(let text):
+            filled(message) { Text(text) }
         case .bridgeNotice(let text):
             Text(text)
         }
@@ -321,7 +323,7 @@ private extension Message.Content {
     var hasControls: Bool {
         switch self {
         case .image, .video, .voice, .file: true
-        case .text, .attachment, .bridgeNotice, .deleted: false
+        case .text, .attachment, .unsupported, .event, .bridgeNotice, .deleted: false
         }
     }
 }
