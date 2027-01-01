@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts a throwaway Synapse on localhost:8008 and fills it with fake bridged chats.
 # The passwords here only ever exist on that temporary server.
-set -euo pipefail
+set -euxo pipefail  # The trace shows which step was slow when the build gives up waiting.
 here=$(cd "$(dirname "$0")" && pwd)
 dir=${1:?usage: start_synapse.sh <empty work dir>}
 mkdir -p "$dir" && cd "$dir"
