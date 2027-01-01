@@ -90,7 +90,7 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
 
             if isFirstLoad {
                 source?.apply(snapshot, animatingDifferences: false)
-                if let index = parent.rows.reversed().firstIndex(where: { if case .unread = $0 { true } else { false } }) {
+                if let index = newOrder.firstIndex(where: { if case .unread? = newRows[$0] { true } else { false } }) {
                     table.layoutIfNeeded()
                     table.scrollToRow(at: IndexPath(row: index, section: 0), at: .bottom, animated: false)
                 }
