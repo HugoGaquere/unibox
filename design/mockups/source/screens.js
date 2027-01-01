@@ -57,13 +57,14 @@ const mark=t=>`<mark>${t}</mark>`
 const networksMenu=menu([['Inbox','tick'],['Favourites','star'],['Archived','archive','break']],'nets')
 const alert=(t,d,cta)=>`<div class="dialog"><b>${t}</b><small>${d}</small><div><span>Cancel</span><strong class="bad">${cta}</strong></div></div>`
 const settingsHead=nav('Settings',close)
-const health=set('Networks',line('WhatsApp','Needs attention','alert',arrow,'warn')+line('Instagram','Connected','tick')+line('Messenger','Not checked yet','link'))
+const health=set('Networks',line('WhatsApp','Needs attention','alert',arrow,'warn')+line('Instagram','No problems reported','link')+line('Messenger','No problems reported','link'))
 const settings=settingsHead+set('',person(8,'Robin Reed','@robin:example.org'))+health+set('Preferences',line('Appearance','System','moon')+line('Storage','1.2 GB','storage'))+note('Favourites, muted chats and the archive are managed in Pip.')+set('',line('Sign out','','','','bad'))
 const lookup=nav('New chat',close)+set('',line('Network','Instagram','',icon('down',17)))+glass(icon('search',20)+'june.park'+icon('x',16),'lookup')
 const found=set('On Instagram',person(3,'June Park','@june.park  ·  Instagram'))+note('You’ll send messages to this Instagram account.')
 const people=person(8,'Robin Reed','You')+person(7,'Nina Hayes')+person(5,'Theo Costa')
 const networkScope=inboxTop.slice(inboxTop.indexOf('<div class="scope">'))
 const snippet=(n,name,network,t,text)=>`<div class="result">${photo(n)}<div><div class="name">${name}<time>${t}</time></div><div>${text}</div><small class="${network}">${networks[network]}</small></div></div>`
+const actNative=line('Open in Messenger','','','','tint')
 const screens={
   inbox:root,
   chat:conversation(true),
@@ -83,15 +84,15 @@ const screens={
   'media':nav('Maya Bell',close,glass(icon('more')))+'<center>Today, 9:28</center>'+photo(1,'full')+`<footer>${glass(icon('share'))}${glass(icon('expand'))}</footer>`,
   search:titleBar('Search')+networkScope+set('Chats',person(6,'Sunday '+mark('Club'),'Messenger'))+set('People',person(2,'Eli Brooks','@eli.'+mark('club')+'  ·  Instagram'))+set('Messages',snippet(0,'Maya Bell','WA','Yesterday','Is the hiking '+mark('club')+' still meeting?')+snippet(5,'Theo Costa','Msg','Tue','I left my bag at the '+mark('club')+'.'))+note('Indexing messages on this iPhone… Older messages may be missing.')+endSearch('club'),
   'search-hit':chatHead+timeLine('<div class="day">Yesterday, 18:02</div>'+msg('I’m free this weekend.','mine')+msg('Is the hiking '+mark('club')+' still meeting?','hit')+msg('Only on Saturdays now.','mine')+msg('How about Sunday instead?','after')+date+msg('Still up for a hike on Sunday?')+msg('Absolutely. Where to?','mine')+'<div class="media">'+scene+'</div>')+glass('Latest '+icon('down',16),'jump')+composer,
-  'new-chat':nav('New chat',close)+set('Choose a network',line('WhatsApp','Phone number')+line('Instagram','Username')+line('Messenger','Name'))+set('Recent people',person(0,'Maya Bell','WhatsApp')+person(2,'Eli Brooks','Instagram')+person(3,'June Park','WhatsApp')),
+  'new-chat':nav('New chat',close)+set('Choose a network',line('WhatsApp','Phone number')+line('Instagram','Name or username')+line('Messenger','Name or username'))+note('Pip sends your search to the bridge for the network you choose.'),
   lookup:lookup+found,
   'lookup-loading':lookup+empty('spinner','Searching Instagram…',''),
   'lookup-empty':lookup+empty('search','No match found','Check the username or try another network.'),
   'lookup-disconnected':nav('New chat',close)+set('',line('Network','WhatsApp','',icon('down',17)))+lost+note('Choose another network or reconnect WhatsApp to start a chat.'),
-  details:nav('Chat details')+`<div class="hero">${photo(6)}<h3>Sunday Club</h3><small class="Msg">Messenger · 6 people</small></div>`+set('',line('Favourite','<i class="toggle"></i>','star','')+line('Mute','Until turned off','mute')+line('Shared media','38','photo'))+note('Favourites, mute and archive apply in Pip only.')+set('Members',people+line('See all 6','','',arrow,'tint'))+set('',line('Network','Messenger','link')),
+  details:nav('Chat details')+`<div class="hero">${photo(6)}<h3>Sunday Club</h3><small class="Msg">Messenger · 6 people</small></div>`+set('',line('Favourite','<i class="toggle"></i>','star','')+line('Mute','Until turned off','mute')+line('Shared media','38','photo'))+note('Favourites, mute and archive apply in Pip only.')+set('Members',people+line('See all 6','','',arrow,'tint'))+set('',line('Network','Messenger','link')+actNative),
   settings,
-  'network':nav('WhatsApp')+banner('Needs attention','Checked 9:41 · Login expired','alert','expired')+set('',line('Check connection','','link','','tint')+line('Reconnect','','',''+arrow,'tint')+line('Open bridge chat','','reply'))+set('How messages travel', '<div class="prose">The WhatsApp bridge on your Matrix server decrypts messages to relay them between networks.</div>')+note('Your saved chats are still available. New WhatsApp messages won’t arrive until you reconnect.'),
-  reconnect:nav('Reconnect')+`<div class="instructions"><h1>Link WhatsApp</h1><p>Use a second screen to display the QR code for your phone.</p>${['Open your bridge chat in a Matrix client on another screen.','Send “login” to the WhatsApp bridge there to get a QR code.','On this iPhone, open WhatsApp → Settings → Linked Devices → Link a Device. Scan the code.','Return to Pip and check the connection.'].map((s,i)=>'<div><b>'+(i+1)+'</b>'+s+'</div>').join('')}</div>`+button('Open bridge chat')+button('Check connection','plain'),
+  'network':nav('WhatsApp')+banner('Needs attention','Sign-in needed','alert','expired')+set('',line('Reconnect','','',''+arrow,'tint')+line('Open bridge chat','','reply'))+set('How messages travel', '<div class="prose">The WhatsApp bridge on your Matrix server decrypts messages to relay them between networks.</div>')+note('Your saved chats are still available. New WhatsApp messages won’t arrive until you reconnect.'),
+  reconnect:nav('Reconnect')+`<div class="instructions"><h1>Link WhatsApp</h1><p>Use a second screen to display the QR code for your phone.</p>${['Open your bridge chat in a Matrix client on another screen.','Send “login” to the WhatsApp bridge there to get a QR code.','On this iPhone, open WhatsApp → Settings → Linked Devices → Link a Device. Scan the code.','Return to Pip when the bridge confirms your sign-in.'].map((s,i)=>'<div><b>'+(i+1)+'</b>'+s+'</div>').join('')}</div>`+button('Open bridge chat'),
   'appearance':nav('Appearance')+set('Theme',line('System','','',icon('tick'),'tint')+line('Light','','','')+line('Dark','','',''))+note('System follows the appearance of your iPhone.')+set('Preview',row(chats[0],true))+timeLine(msg('Still up for a hike on Sunday?')+msg('Absolutely. Where to?','mine')),
   'storage':nav('Storage')+`<div class="usage"><h1>1.2 GB</h1>Used on this iPhone<div></div></div>`+set('',line('Cached media','900 MB','photo','')+line('Messages and index','300 MB','storage',''))+set('',line('Clear media cache','','','','bad'))+note('This removes downloaded copies from this iPhone. You’ll need a connection to download them again. Your messages and drafts stay here.'),
   'account':nav('Account')+`<div class="hero">${photo(8)}<h3>Robin Reed</h3>@robin:example.org</div>`+set('',line('Server','matrix.example.org','','')+line('Version','1.0','',''))+set('',line('Sign out','','','','bad')),
@@ -115,4 +116,4 @@ Object.assign(screens,{
 const isChat=['chat','group','sending','message-actions','search-hit','recording','paused-chat'].includes(page)
 const isList=['inbox','many','swipe','filters','filtered','empty','unread-large','favourites','archived','disconnected','chat-actions','offline','reconnecting','search','error'].includes(page)
 main.className='final '+mode+' view-'+page+(isChat?' chat':isList?' plainList':' forms')
-main.innerHTML=statusBar+screens[page]
+main.innerHTML=statusBar+(screens[page] || "")

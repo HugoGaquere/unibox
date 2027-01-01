@@ -13,6 +13,10 @@ python3 export.py light/inbox dark/chat
 
 The export prints content bounds, the top of any bottom controls and potential horizontal overflow for visual checks.
 
+## Feature flows
+
+Open [flows.html](flows.html) with the board name as the query, for example `?mentioned-dark`. Edit [flows.js](flows.js) and [flows.css](flows.css). Run `python3 flows.py` for all 402 × 874 pt flow boards at 1× or pass names separated by spaces. The script checks rendering errors, content bounds and safe areas. Uppercase captions show mutually exclusive component variants for review. The [atlas](../../FEATURES.md) explains where to use them.
+
 ## Direction studies
 
 Open [directions.html](directions.html) locally. Append `?a-inbox`, `?a-chat`, `?b-inbox` or `?b-chat` to the URL to switch artboards. Each is 402 × 874 pt. To reproduce the 3× PNGs, run `python3 render.py` in this directory with Playwright for Python and its bundled Chromium installed. No network connection is needed to render.
