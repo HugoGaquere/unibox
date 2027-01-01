@@ -32,7 +32,6 @@ App
 - Settings with each network, its bridge chat, and sign out
 - Light and dark mode, large text and VoiceOver labels
 - Pip name and icon
-<!-- media -->
 
 ---
 
@@ -64,7 +63,7 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 ### Catching up
 
 - [ ] **Low Priority inbox** — Move noisy chats out of the main inbox so they stay hidden and quiet unless someone `@mentions` or replies to you, without new messages pulling them back in.
-  Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-managing-your-inbox), [Element X](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/room/mod.rs) · Value: high · Effort: small · Feasibility: yes (`m.lowpriority` room tag in `matrix-rust-sdk`).
+  Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-managing-your-inbox), [Element X](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/room/mod.rs) · Value: high · Effort: small · Feasibility: yes (Archive already uses the `m.lowpriority` room tag, so this needs a flag of its own for each chat, and Archive keeps working as it does today).
 - [ ] **Snooze a chat** — Temporarily hide and silence a chat until a chosen time (later today, tomorrow, next week, or custom), then resurface it at the top of the inbox.
   Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/how-do-i-snooze-a-chat) · Value: high · Effort: medium · Feasibility: limited (client state or Matrix account data plus local iOS `UNCalendarNotificationTrigger` works without push; resurfaced chats alert locally on-device rather than via remote push).
 - [ ] **Message and chat reminders** — Attach a timed reminder to a specific message or conversation so it returns with a reminder badge when you are ready to answer.
