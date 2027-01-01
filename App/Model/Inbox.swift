@@ -13,6 +13,9 @@ final class Inbox {
     private(set) var connection: Connection = .connecting
 
     @ObservationIgnored let media: MediaLoader
+    @ObservationIgnored let bridges: BridgeInfo
+    /// The chats already covered by a request to `bridges`.
+    @ObservationIgnored private var describedChats: Set<String> = []
     @ObservationIgnored private let account: MatrixAccount
     @ObservationIgnored private let syncService: SyncService
     @ObservationIgnored private let roomList: RoomList
@@ -25,6 +28,7 @@ final class Inbox {
     init(account: MatrixAccount) async throws {
         self.account = account
         media = MediaLoader(client: account.client)
+        bridges = BridgeInfo(homeserver: account.stored.homeserverUrl, accessToken: account.stored.accessToken)
         notifications = await account.client.getNotificationSettings()
         // Unread counts only cover the messages that were synced, so ask for more than the latest one.
         syncService = try await account.client.syncService().withOfflineMode().withRoomListTimelineLimit(limit: 20).finish()
@@ -59,7 +63,7 @@ final class Inbox {
     func openConversation(_ chat: Chat) async throws -> Conversation {
         let room = try roomList.room(roomId: chat.id)
         try? await syncService.roomListService().setRoomSubscriptions(roomIds: [chat.id])
-        return try await Conversation(chat: chat, room: room, account: account)
+        return try await Conversation(chat: chat, room: room, bridges: bridges)
     }
 
     func toggleRead(_ chat: Chat) async {
@@ -129,8 +133,16 @@ final class Inbox {
                 changes.forEach { chats.apply($0) }
                 self.chats = chats
                 if !chats.isEmpty { self.hasLoaded = true }
+                self.describeNewChats()
             }
         })
+    }
+
+    private func describeNewChats() {
+        let ids = Set(chats.map(\.id))
+        guard !ids.isSubset(of: describedChats) else { return }
+        describedChats = ids
+        Task { await bridges.update() }
     }
 
     private func observeConnection() {
@@ -141,6 +153,7 @@ final class Inbox {
                 switch state {
                 case .running:
                     self?.connection = .online
+                    if let bridges = self?.bridges { Task { await bridges.update() } }
                     // A lost connection pauses sending; this lets waiting messages go out.
                     await self?.account.client.enableAllSendQueues(enable: true)
                 case .offline, .error: self?.connection = .offline

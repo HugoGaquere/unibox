@@ -76,6 +76,21 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(rules.maxTextLength, 1000)
     }
 
+    /// Each bridge files its announcement under its own name.
+    func testFeaturesAreFoundWhateverTheBridgeIsCalled() throws {
+        let json = #"""
+            {"pos": "1/s2", "lists": {}, "rooms": {
+              "!a:x": {"required_state": [{"type": "com.beeper.room_features", "state_key": "x/whatsapp", "content": {"reply": 2}}]},
+              "!b:x": {"required_state": [{"type": "com.beeper.room_features", "state_key": "x/meta", "content": {"reply": "odd"}},
+                                          {"type": "m.room.name", "state_key": "", "content": {}}]},
+              "!c:x": {"bump_stamp": 4}}}
+            """#
+        let changes = try JSONDecoder().decode(BridgeInfo.Changes.self, from: Data(json.utf8))
+        XCTAssertEqual(changes.pos, "1/s2")
+        XCTAssertEqual(changes.rooms?["!a:x"]?.requiredState?.first?.features?.reply, 2)
+        XCTAssertEqual(changes.rooms?["!b:x"]?.requiredState?.compactMap(\.features).count, 0)
+    }
+
     func testUnknownBridgesGetPlainTextAndMatrixGetsEverything() {
         let unknown = ChatRules(isBridged: true, features: nil)
         XCTAssertFalse(unknown.canReply || unknown.canReact || unknown.canEdit(sentAt: .now) || unknown.canDelete(sentAt: .now))
