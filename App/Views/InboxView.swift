@@ -33,7 +33,7 @@ struct InboxView: View {
         .environment(router)
         .environment(\.mediaLoader, inbox.media)
         .sheet(isPresented: $router.showsSettings) {
-            SettingsView(inbox: inbox, account: account) { router.open(.chat($0.id)) }
+            SettingsView(inbox: inbox, account: account) { router.open(.chat($0.id)) }.environment(router)
         }
         .sheet(isPresented: $showsNewChat) {
             NewChatSheet(inbox: inbox, network: network) { route in
@@ -107,7 +107,12 @@ struct InboxView: View {
         .background(Theme.canvas)
         .overlay { emptyState(isEmpty: sections.isEmpty) }
         .modifier(UndoBar())
-        .modifier(EdgeBar(edge: .top, background: Theme.canvas) { filterBar })
+        .modifier(EdgeBar(edge: .top, background: Theme.canvas) {
+            VStack(spacing: 4) {
+                filterBar
+                MiniPlayer { router.open($0) }.padding(.horizontal, 16).padding(.bottom, 6)
+            }
+        })
     }
 
     /// One warning however many networks have trouble.

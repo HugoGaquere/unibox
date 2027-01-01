@@ -14,6 +14,9 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
     let covered: EdgeInsets
     let onLatestVisible: (Bool) -> Void
     let onReachOldest: () -> Void
+    /// Whether a swipe to the right replies to this row.
+    let canReply: (ConversationRow) -> Bool
+    let onReply: (ConversationRow) -> Void
     @ViewBuilder let rowView: (ConversationRow) -> RowView
 
     private static var flip: CGAffineTransform { CGAffineTransform(scaleX: 1, y: -1) }
@@ -45,7 +48,7 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITableViewDelegate {
+    final class Coordinator: NSObject, UITableViewDelegate, UIGestureRecognizerDelegate {
         private var parent: MessageTable
         private var source: UITableViewDiffableDataSource<Int, String>?
         private var rows: [String: ConversationRow] = [:]
@@ -53,6 +56,11 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
         private var scrollRequest = 0
         private var focusedRowId: String?
         private var reportedLatestVisible: Bool?
+        private weak var table: UITableView?
+        private let swipe = UIPanGestureRecognizer()
+        /// The row under the finger during a swipe to reply.
+        private var swiped: (id: String, cell: UITableViewCell, arrow: UIImageView)?
+        private let haptic = UIImpactFeedbackGenerator(style: .light)
 
         init(_ parent: MessageTable) {
             self.parent = parent
@@ -64,6 +72,7 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
                 let cell = table.dequeueReusableCell(withIdentifier: "row", for: indexPath)
                 cell.transform = MessageTable.flip
                 cell.backgroundColor = .clear
+                if self?.swiped?.cell !== cell { cell.contentView.transform = .identity }
                 if let self, let row = self.rows[id] {
                     cell.contentConfiguration = UIHostingConfiguration { self.parent.rowView(row) }.margins(.all, 0)
                 }
@@ -71,6 +80,11 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
             }
             source?.defaultRowAnimation = .fade
             table.delegate = self
+            self.table = table
+            swipe.delegate = self
+            swipe.maximumNumberOfTouches = 1
+            swipe.addTarget(self, action: #selector(swipeChanged))
+            table.addGestureRecognizer(swipe)
         }
 
         func update(_ parent: MessageTable, table: UITableView) {
@@ -161,6 +175,92 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
             reportedLatestVisible = isVisible
             // SwiftUI state can't change while it is updating this view.
             Task { self.parent.onLatestVisible(isVisible) }
+        }
+
+        // MARK: - Swipe to reply
+
+        private static var swipeDistance: CGFloat { 56 }
+
+        private func replyRow(at point: CGPoint) -> (id: String, cell: UITableViewCell)? {
+            guard let table, let indexPath = table.indexPathForRow(at: point), let cell = table.cellForRow(at: indexPath),
+                  let id = source?.itemIdentifier(for: indexPath), let row = rows[id], parent.canReply(row) else { return nil }
+            return (id, cell)
+        }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard recognizer === swipe, let table else { return true }
+            let velocity = swipe.velocity(in: table)
+            // The edge of the screen belongs to the system's way back.
+            guard velocity.x > 0, velocity.x > abs(velocity.y) * 1.3, swipe.location(in: nil).x > 30 else { return false }
+            return replyRow(at: swipe.location(in: table)) != nil
+        }
+
+        /// Scrolling and, since iOS 26, the way back from anywhere on the screen wait until this isn't a reply.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard recognizer === swipe, let table else { return false }
+            if other === table.panGestureRecognizer { return true }
+            if #available(iOS 26, *) { return other === navigationController?.interactiveContentPopGestureRecognizer }
+            return false
+        }
+
+        private var navigationController: UINavigationController? {
+            var responder: UIResponder? = table
+            while let current = responder {
+                if let controller = current as? UIViewController { return controller.navigationController }
+                responder = current.next
+            }
+            return nil
+        }
+
+        @objc private func swipeChanged() {
+            switch swipe.state {
+            case .began:
+                guard let table, let row = replyRow(at: swipe.location(in: table)) else { return }
+                endSwipe()
+                let arrow = UIImageView(image: UIImage(systemName: "arrowshape.turn.up.left"))
+                arrow.tintColor = UIColor(Theme.action)
+                arrow.contentMode = .center
+                arrow.frame = CGRect(x: 14, y: row.cell.bounds.midY - 16, width: 32, height: 32)
+                arrow.alpha = 0
+                row.cell.addSubview(arrow)
+                swiped = (row.id, row.cell, arrow)
+                haptic.prepare()
+                move()
+            case .changed:
+                move()
+            case .ended:
+                let isReply = isFarEnough
+                let row = swiped.flatMap { rows[$0.id] }
+                endSwipe()
+                if isReply, let row { parent.onReply(row) }
+            default:
+                endSwipe()
+            }
+        }
+
+        private var isFarEnough: Bool { swipe.translation(in: nil).x >= Self.swipeDistance }
+
+        private func move() {
+            guard let swiped else { return }
+            let distance = max(0, swipe.translation(in: nil).x)
+            let limit = Self.swipeDistance
+            // Past the point where it counts, the bubble follows less and less.
+            let offset = distance <= limit ? distance : limit + min((distance - limit) * 0.2, 24)
+            swiped.cell.contentView.transform = CGAffineTransform(translationX: offset, y: 0)
+            let wasReady = swiped.arrow.alpha == 1
+            swiped.arrow.alpha = isFarEnough ? 1 : distance / limit * 0.7
+            if isFarEnough, !wasReady { haptic.impactOccurred() }
+        }
+
+        private func endSwipe() {
+            guard let (_, cell, arrow) = swiped else { return }
+            swiped = nil
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25, delay: 0, options: .curveEaseOut) {
+                cell.contentView.transform = .identity
+                arrow.alpha = 0
+            } completion: { _ in
+                arrow.removeFromSuperview()
+            }
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {

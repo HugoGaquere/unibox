@@ -29,6 +29,8 @@ struct SettingsView: View {
                     Section("Networks") { ForEach(networks) { networkRow($0) } }.headerProminence(.increased)
                 }
                 Section {
+                    NavigationLink { WritingScreen() } label: { Label("Writing", systemImage: "pencil") }
+                    NavigationLink { VoiceScreen() } label: { Label("Voice and media", systemImage: "waveform") }
                     NavigationLink { AppearanceScreen() } label: {
                         LabeledContent { Text(appearance.title) } label: { Label("Appearance", systemImage: "moon") }
                     }
@@ -53,6 +55,7 @@ struct SettingsView: View {
             .task { storage = await account.storage() }
         }
         .tint(Theme.action)
+        .modifier(UndoBar())
         .environment(\.mediaLoader, inbox.media)
     }
 
@@ -190,6 +193,27 @@ private struct AppearanceScreen: View {
             .padding(.vertical, 10)
             .background(isOwn ? Theme.action : Theme.incoming, in: .rect(cornerRadius: 21))
             .frame(maxWidth: .infinity, alignment: isOwn ? .trailing : .leading)
+    }
+}
+
+private struct VoiceScreen: View {
+    @Environment(VoicePlayer.self) private var player
+    @AppStorage(VoicePlayer.raiseToListenKey) private var raisesToListen = true
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Raise to Listen", isOn: $raisesToListen).tint(.green)
+                Picker("Playback speed", selection: Binding { player.speed } set: { player.setSpeed($0) }) {
+                    ForEach(VoicePlayer.speeds, id: \.self) { Text($0.speedText).tag($0) }
+                }
+                .pickerStyle(.navigationLink)
+            } footer: {
+                Text("Lift your iPhone to your ear during playback to use the earpiece.")
+            }
+        }
+        .navigationTitle("Voice and media")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

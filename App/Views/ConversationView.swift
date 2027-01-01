@@ -160,7 +160,8 @@ private struct ConversationView: View {
     @State private var openedImage: Media?
     @Environment(\.mediaLoader) private var loader
     @State private var openedFile: URL?
-    @State private var player = VoicePlayer()
+    @State private var reactionSheet: ReactionSheet?
+    @Environment(VoicePlayer.self) private var player
     @FocusState private var isWriting: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -231,8 +232,14 @@ private struct ConversationView: View {
         }
         .fullScreenCover(item: $openedImage) { ImageViewer(media: $0) }
         .quickLookPreview($openedFile)
-        .environment(player)
-        .onDisappear { player.stop() }
+        .sheet(item: $reactionSheet) { sheet in
+            switch sheet {
+            case .pick(let message):
+                ReactionPicker { emoji in Task { await conversation.toggleReaction(emoji, on: message) } }
+            case .people(let message):
+                ReactionPeople(conversation: conversation, inbox: inbox, message: message)
+            }
+        }
     }
 
     /// The controls end 12 points above the keyboard or the edge of the screen. The room for the home indicator counts.
@@ -249,9 +256,13 @@ private struct ConversationView: View {
                 if isVisible { Task { await conversation.loadNewer() } }
             } onReachOldest: {
                 Task { await conversation.loadHistory() }
+            } canReply: { row in
+                row.message.map { conversation.canReply(to: $0) } ?? false
+            } onReply: { row in
+                if let message = row.message { reply(to: message) }
             } rowView: { row in
                 MessageRow(row: row, conversation: conversation, messageToDelete: $messageToDelete, openedImage: $openedImage,
-                           openedFile: $openedFile) { router.openApp(of: chat.network, contactId: chat.contactId) }
+                           openedFile: $openedFile, reactionSheet: $reactionSheet, onReply: reply) { router.openApp(of: chat.network, contactId: chat.contactId) }
                     .environment(player)
                     // Table cells don't inherit the environment, and they are reused for other rows.
                     .environment(\.mediaLoader, loader)
@@ -260,6 +271,12 @@ private struct ConversationView: View {
             }
             .ignoresSafeArea()
         }
+    }
+
+    private func reply(to message: Message) {
+        conversation.reply(to: message)
+        // The mode may already be a reply, to another message.
+        isWriting = true
     }
 
     /// A person's name opens their details. Other links open as usual.

@@ -16,6 +16,8 @@ struct Composer: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private static let recordingId = "recording"
+
     private struct PickedAttachments: Identifiable {
         let id = UUID()
         let items: [Attachment]
@@ -50,7 +52,10 @@ struct Composer: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: recorder.state)
         .onChange(of: scenePhase) { _, phase in if phase == .background { recorder.stop() } }
-        .onDisappear { recorder.discard() }
+        .onDisappear {
+            if player.currentId == Self.recordingId { player.stop() }
+            recorder.discard()
+        }
     }
 
     // MARK: - Above the box
@@ -122,8 +127,9 @@ struct Composer: View {
                 .accessibilityLabel("Recording, \(recorder.elapsed.clock)")
             case .review:
                 if let url = recorder.previewURL {
-                    VoiceBubble(id: "recording", duration: recorder.elapsed, waveform: recorder.levels, color: Theme.action,
-                                buttonColor: Theme.onAction, waveformWidth: 100, load: { url }, onError: { _ in })
+                    VoiceBubble(source: .init(id: Self.recordingId, title: "Recording"), duration: recorder.elapsed,
+                                waveform: recorder.levels, color: Theme.action, buttonColor: Theme.onAction, waveformWidth: 100) { url }
+                        .padding(.vertical, 6)
                         .frame(minHeight: 48)
                 }
             }
@@ -170,9 +176,25 @@ struct Composer: View {
     @ViewBuilder private var context: some View {
         switch conversation.mode {
         case .new: EmptyView()
+        case .reply where conversation.isReplyTargetDeleted: unavailableReply
         case .reply(let message): excerpt(of: message, title: message.isOwn ? "You" : message.senderName, cancel: "Cancel reply")
         case .edit(let message): excerpt(of: message, title: "Editing message", cancel: "Cancel editing")
         }
+    }
+
+    private var unavailableReply: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Message unavailable").font(.subheadline.weight(.semibold))
+            Text("Keep your text and remove the reply.").font(.footnote).foregroundStyle(Theme.secondary)
+            Button("Remove reply") { conversation.cancelMode() }
+                .buttonStyle(.plain)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.action)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            Rectangle().fill(Theme.rule).frame(height: 1)
+        }
+        .padding(.top, 12)
     }
 
     private func excerpt(of message: Message, title: String, cancel: String) -> some View {

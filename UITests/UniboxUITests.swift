@@ -155,6 +155,86 @@ final class UniboxUITests: XCTestCase {
         capture("attach-menu")
     }
 
+    func testSwipeToReplyAndReactions() throws {
+        try launch()
+        chat("Alice Martin").tap()
+        let message = text(containing: "See you at eight!")
+        XCTAssertTrue(message.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 1)
+
+        // A short swipe does nothing, a longer one replies.
+        func swipe(_ distance: CGFloat) {
+            let start = message.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        swipe(35)
+        XCTAssertFalse(app.buttons["Cancel reply"].waitForExistence(timeout: 2))
+        swipe(110)
+        XCTAssertTrue(app.buttons["Cancel reply"].waitForExistence(timeout: 5))
+        capture("swiped-to-reply")
+        app.buttons["Cancel reply"].tap()
+
+        message.doubleTap()
+        let heart = app.buttons["❤️, 1"]
+        XCTAssertTrue(heart.waitForExistence(timeout: 10))
+        capture("double-tapped")
+        heart.tap()
+        XCTAssertTrue(text(containing: "Who reacted").waitForExistence(timeout: 5))
+        capture("who-reacted")
+        text(containing: "Tap to remove").tap()
+        XCTAssertTrue(heart.waitForNonExistence(timeout: 10))
+
+        message.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["More reactions"].waitForExistence(timeout: 5))
+        app.buttons["More reactions"].tap()
+        XCTAssertTrue(app.buttons["🎉"].waitForExistence(timeout: 5))
+        capture("more-reactions")
+        app.buttons["🎉"].tap()
+        XCTAssertTrue(app.buttons["🎉, 1"].waitForExistence(timeout: 10))
+
+        // The way back from the screen's edge still works.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        app.buttons["Settings"].tap()
+        app.buttons["Writing"].tap()
+        app.buttons["Quick reactions"].tap()
+        XCTAssertTrue(app.buttons["🔥"].waitForExistence(timeout: 5))
+        app.buttons["🔥"].tap()
+        XCTAssertTrue(app.buttons["🔥, favourite 1"].waitForExistence(timeout: 5))
+        capture("quick-reactions")
+        app.buttons["Restore defaults"].tap()
+        XCTAssertTrue(app.buttons["❤️, favourite 1"].waitForExistence(timeout: 5))
+        capture("quick-reactions-restored")
+    }
+
+    func testVoicePlayerFollowsYou() throws {
+        try launch()
+        chat("Studio Nord").tap()
+        XCTAssertTrue(app.buttons["Play voice message"].waitForExistence(timeout: 20))
+        app.buttons["Play voice message"].tap()
+        XCTAssertTrue(app.buttons["Playback speed"].waitForExistence(timeout: 10))
+        app.buttons["Pause"].tap()
+        app.buttons["Playback speed"].tap()
+        XCTAssertEqual(app.buttons["Playback speed"].value as? String, "1.5×")
+        // Tapping the middle of the waveform goes there.
+        let position = app.descendants(matching: .any)["Playback position"].firstMatch
+        position.tap()
+        XCTAssertTrue((position.value as? String)?.hasPrefix("2 of 4") == true, "\(position.value ?? "")")
+        capture("voice-position")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
+        capture("mini-player")
+        text(containing: "Voice message ·").tap()
+        XCTAssertTrue(position.waitForExistence(timeout: 20))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Playback speed"].tap()
+        app.buttons["Playback speed"].tap()
+        app.buttons["Stop"].tap()
+        XCTAssertTrue(app.buttons["Stop"].waitForNonExistence(timeout: 5))
+    }
+
     func testSearchAndNetworkWarning() throws {
         try launch()
         let warning = text(containing: "Instagram needs attention")

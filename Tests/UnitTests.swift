@@ -99,6 +99,42 @@ final class UnitTests: XCTestCase {
         XCTAssertNil(problem("m.image", "image/gif", 1000))
     }
 
+    // MARK: - Quick reactions
+
+    func testQuickReactions() {
+        var reactions = QuickReactions.standard
+        XCTAssertEqual(QuickReactions(rawValue: reactions.rawValue), reactions)
+        reactions.replace(at: 1, with: "🎉")
+        XCTAssertEqual(reactions.favourites, ["❤️", "🎉", "😂", "😮", "😢"])
+        // An emoji never appears twice.
+        reactions.replace(at: 0, with: "😢")
+        XCTAssertEqual(reactions.favourites, ["😢", "🎉", "😂", "😮", "❤️"])
+        reactions.move("❤️", to: 1)
+        XCTAssertEqual(reactions.favourites, ["😢", "❤️", "🎉", "😂", "😮"])
+        XCTAssertNil(QuickReactions(rawValue: "a b c d e f"))
+        XCTAssertNil(QuickReactions(rawValue: ""))
+    }
+
+    func testEmojiAreRecognised() {
+        for emoji in ["❤️", "👍🏽", "✌️", "✌🏽", "👨‍👩‍👧", "🏳️‍🌈", "🇫🇷", "1️⃣"] { XCTAssertTrue(emoji.isOneEmoji, emoji) }
+        for text in ["", "a", "1", "#", "👍👍", "ok 👍"] { XCTAssertFalse(text.isOneEmoji, text) }
+    }
+
+    @MainActor
+    func testPlaybackSpeedIsRemembered() throws {
+        let name = "test-\(UUID().uuidString)"
+        let settings = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { settings.removePersistentDomain(forName: name) }
+        let player = VoicePlayer(settings: settings)
+        XCTAssertEqual(player.speed, 1)
+        player.nextSpeed()
+        XCTAssertEqual(player.speed, 1.5)
+        XCTAssertEqual(VoicePlayer(settings: settings).speed, 1.5)
+        player.nextSpeed()
+        player.nextSpeed()
+        XCTAssertEqual(player.speed, 1)
+    }
+
     // MARK: - Voice messages and attachments
 
     private func temporaryFile(_ name: String) -> URL { URL.temporaryDirectory.appending(path: "\(UUID().uuidString)-\(name)") }

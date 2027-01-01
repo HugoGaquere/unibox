@@ -33,6 +33,8 @@ struct Message: Identifiable, Equatable {
         var key: String
         var count: Int
         var isMine: Bool
+        /// Everyone who reacted, in order.
+        var senderIds: [String] = []
         var id: String { key }
     }
 
@@ -147,7 +149,8 @@ extension Message {
 
         reactions = event.reactions.map { reaction in
             Reaction(key: reaction.key, count: reaction.senders.count,
-                     isMine: reaction.senders.contains { $0.senderId == ownUserId })
+                     isMine: reaction.senders.contains { $0.senderId == ownUserId },
+                     senderIds: reaction.senders.map(\.senderId))
         }
 
         if event.isOwn {

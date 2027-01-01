@@ -121,7 +121,7 @@ final class Conversation {
     var remainingCharacters: Int? { rules.maxTextLength.map { $0 - draft.count } }
 
     var canSend: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (remainingCharacters ?? 0) >= 0
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (remainingCharacters ?? 0) >= 0 && !isReplyTargetDeleted
     }
 
     func send() async {
@@ -361,6 +361,22 @@ final class Conversation {
     func canEdit(_ message: Message) -> Bool {
         guard case .text = message.content else { return false }
         return message.isOwn && message.isEditable && message.eventId != nil && rules.canEdit(sentAt: message.date)
+    }
+
+    /// True once the message you are replying to is gone.
+    var isReplyTargetDeleted: Bool {
+        guard case .reply(let target) = mode else { return false }
+        return messages.contains { $0.eventId == target.eventId && $0.content == .deleted }
+    }
+
+    /// The name and picture of someone who reacted.
+    func person(_ id: String) -> Member {
+        if id == room.ownUserId() { return Member(id: id, name: "You", isMe: true) }
+        if case .loaded(let people) = people, let person = people.first(where: { $0.id == id }) { return person }
+        if let message = messages.last(where: { $0.senderId == id }) {
+            return Member(id: id, name: message.senderName, avatar: message.senderAvatar)
+        }
+        return chat.isDirect ? Member(id: id, name: chat.name, avatar: chat.avatar) : Member(id: id, name: id)
     }
 
     func toggleReaction(_ key: String, on message: Message) async {

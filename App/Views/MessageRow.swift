@@ -8,14 +8,17 @@ struct MessageRow: View {
     @Binding var openedImage: Media?
     /// A video or file to show in the system viewer.
     @Binding var openedFile: URL?
+    @Binding var reactionSheet: ReactionSheet?
+    let onReply: (Message) -> Void
     /// Opens the chat in the network's own app.
     let onOpenApp: () -> Void
     @Environment(\.mediaLoader) private var loader
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isOpening = false
 
-    /// The most common reactions. Each network allows one per person, so picking another replaces it.
-    private static let quickReactions = ["❤️", "👍", "😂", "😮", "😢", "🙏"]
+    /// Each network allows one reaction per person, so picking another replaces it.
+    @AppStorage(QuickReactions.key) private var quickReactions = QuickReactions.standard
+    @AppStorage(QuickReactions.doubleTapKey) private var reactsToDoubleTap = true
 
     var body: some View {
         switch row {
@@ -97,7 +100,24 @@ struct MessageRow: View {
             }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 21))
             .contextMenu { actions(message) }
+            // Simultaneous, so that links in the text open without waiting for a second tap.
+            .simultaneousGesture(TapGesture(count: 2).onEnded { react(to: message) }, including: canDoubleTap(message) ? .all : .subviews)
             .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls))
+            .accessibilityActions {
+                if conversation.canReply(to: message) {
+                    Button("Reply to \(message.isOwn ? "yourself" : message.senderName.firstWord)") { onReply(message) }
+                }
+            }
+    }
+
+    private func canDoubleTap(_ message: Message) -> Bool {
+        guard reactsToDoubleTap, case .text = message.content else { return false }
+        return conversation.canReact(to: message)
+    }
+
+    private func react(to message: Message) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task { await conversation.toggleReaction(quickReactions.doubleTap, on: message) }
     }
 
     @ViewBuilder private func bubbleContent(_ message: Message) -> some View {
@@ -142,12 +162,12 @@ struct MessageRow: View {
             }
         case .voice(let file, let duration, let waveform):
             filled(message) {
-                VoiceBubble(id: message.id, duration: duration, waveform: waveform,
+                VoiceBubble(source: playerSource(message), duration: duration, waveform: waveform,
                             color: message.isOwn ? Theme.onAction : Theme.action,
                             buttonColor: message.isOwn ? Theme.action : Theme.onAction) {
                     guard let loader else { throw ActionError("This voice message can't be loaded.") }
                     return try await loader.playable(file)
-                } onError: { conversation.errorMessage = friendlyMessage(for: $0) }
+                }
             }
         case .file(let file, let size, let caption):
             filled(message) {
@@ -173,6 +193,14 @@ struct MessageRow: View {
         case .event(let text), .bridgeNotice(let text):
             Text(text)
         }
+    }
+
+    /// The event's own ID stays the same when the chat is opened again, so the bubble still knows that it is playing.
+    private func playerSource(_ message: Message) -> VoicePlayer.Source {
+        let chat = conversation.chat
+        let sender = message.isOwn ? "You" : message.senderName.firstWord
+        return VoicePlayer.Source(id: message.eventId ?? message.id, title: chat.isDirect ? chat.name : "\(sender) · \(chat.name)",
+                                  route: message.eventId.map { .message(chatId: chat.id, eventId: $0) } ?? .chat(chat.id))
     }
 
     private func fallbackCard(_ title: String) -> some View {
@@ -228,7 +256,7 @@ struct MessageRow: View {
         HStack(spacing: 5) {
             ForEach(message.reactions) { reaction in
                 Button {
-                    Task { await conversation.toggleReaction(reaction.key, on: message) }
+                    reactionSheet = .people(message)
                 } label: {
                     Text(reaction.count > 1 ? "\(reaction.key) \(reaction.count)" : reaction.key)
                         .font(.footnote)
@@ -240,8 +268,8 @@ struct MessageRow: View {
                         .contentShape(.rect.inset(by: -8))
                 }
                 .buttonStyle(.plain)
-                .disabled(!conversation.canReact(to: message))
                 .accessibilityLabel("\(reaction.key), \(reaction.count)")
+                .accessibilityHint("Shows who reacted")
                 .accessibilityAddTraits(reaction.isMine ? .isSelected : [])
             }
         }
@@ -285,16 +313,17 @@ struct MessageRow: View {
     @ViewBuilder private func actions(_ message: Message) -> some View {
         if conversation.canReact(to: message) {
             ControlGroup {
-                ForEach(Self.quickReactions, id: \.self) { emoji in
+                ForEach(quickReactions.favourites, id: \.self) { emoji in
                     Button { Task { await conversation.toggleReaction(emoji, on: message) } } label: {
                         Label { Text(emoji) } icon: { Image(uiImage: Self.image(of: emoji)) }
                     }
                 }
+                Button("More reactions", systemImage: "plus") { reactionSheet = .pick(message) }
             }
             .controlGroupStyle(.palette)
         }
         if conversation.canReply(to: message) {
-            Button("Reply", systemImage: "arrowshape.turn.up.left") { conversation.reply(to: message) }
+            Button("Reply", systemImage: "arrowshape.turn.up.left") { onReply(message) }
         }
         if case .text = message.content {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }

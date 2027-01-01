@@ -10,6 +10,7 @@ struct UniboxApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(model.player)
                 .onAppear { appearance.apply() }
                 .onChange(of: appearance) { _, appearance in appearance.apply() }
                 .task { await model.start() }
