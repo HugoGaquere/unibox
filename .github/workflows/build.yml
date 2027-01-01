@@ -14,59 +14,28 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
 
 jobs:
-  # One Mac for all tests: GitHub sometimes takes ten minutes to hand out each Mac.
-  test:
+  # Everything runs on one Mac, because GitHub sometimes takes ten minutes to hand one out. The app comes first, so
+  # a pull request can be tried on a phone while the tests run. `main` only releases what passed.
+  build:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      PR_TAG: v0.2.${{ github.run_number }}-pr${{ github.event.number }}
+      CAN_PUBLISH_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+      NOTES: Unsigned build. Sign it with your own certificate, for example in Feather.
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       # Both take minutes, mostly waiting, so they start while the app builds.
       - name: Start the simulator and the test Matrix server in the background
         run: |
           nohup xcrun simctl boot "iPhone 17" > "$RUNNER_TEMP/simulator.log" 2>&1 &
           nohup sh -c 'ci/start_synapse.sh "$RUNNER_TEMP/synapse" && touch "$RUNNER_TEMP/server.ready"' > "$RUNNER_TEMP/server.log" 2>&1 &
-      - run: brew install xcodegen && xcodegen generate
-      - name: Build
-        run: |
-          set -o pipefail
-          xcodebuild build-for-testing -project Unibox.xcodeproj -scheme Unibox -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
-            ONLY_ACTIVE_ARCH=YES MARKETING_VERSION="$VERSION" | tee build.log | grep -E '(error|warning: unre|\*\*)' || { tail -60 build.log; exit 1; }
-      - name: Wait for the test server
-        run: |
-          for _ in $(seq 120); do [ -f "$RUNNER_TEMP/server.ready" ] && exit 0; sleep 1; done
-          cat "$RUNNER_TEMP/server.log"; exit 1
-      - name: Test
-        env:
-          TEST_RUNNER_UNIBOX_TEST_SERVER: http://localhost:8008
-        run: |
-          xcodebuild test-without-building -project Unibox.xcodeproj -scheme Unibox \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
-            -parallel-testing-enabled NO -collect-test-diagnostics never -resultBundlePath results.xcresult
-      - name: Collect screenshots
-        if: always()
-        run: |
-          xcrun xcresulttool export attachments --path results.xcresult --output-path exported
-          python3 - <<'PY'
-          import json, pathlib, re, shutil
-          target = pathlib.Path("screenshots"); target.mkdir()
-          for test in json.load(open("exported/manifest.json")):
-              for item in test["attachments"]:
-                  name = re.sub(r"_\d+_[0-9A-F-]{36}", "", item["suggestedHumanReadableName"])
-                  shutil.copy(pathlib.Path("exported", item["exportedFileName"]), target / name)
-          PY
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: screenshots
-          path: screenshots
-          if-no-files-found: ignore
-
-  ipa:
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
       - run: brew install xcodegen && xcodegen generate
       - name: Build for iPhone, unsigned
         run: |
@@ -83,37 +52,58 @@ jobs:
           lipo -archs "$app/Unibox" | grep -w arm64
           mkdir Payload && cp -R "$app" Payload/
           zip -qry Pip.ipa Payload && ls -lh Pip.ipa
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ipa
-          path: Pip.ipa
-          compression-level: 0
-
-  # Pull requests get a prerelease to try; main gets the release that Feather offers as an update.
-  release:
-    needs: [test, ipa]
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: ipa
       - name: Publish pull request build
-        if: github.event_name == 'pull_request'
+        if: env.CAN_PUBLISH_PR == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION-pr${{ github.event.number }}" Pip.ipa --prerelease --target "$SHA" \
-            --title "Pip $VERSION (pull request ${{ github.event.number }})" \
-            --notes "Unsigned test build. Sign it with your own certificate, for example in Feather."
+          gh release create "$PR_TAG" Pip.ipa --prerelease --target "$SHA" \
+            --title "Pip $VERSION (pull request ${{ github.event.number }})" --notes "$NOTES Not tested yet."
+      - name: Build the tests
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Unibox.xcodeproj -scheme Unibox -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
+            ONLY_ACTIVE_ARCH=YES MARKETING_VERSION="$VERSION" | tee build.log | grep -E '(error|warning: unre|\*\*)' || { tail -60 build.log; exit 1; }
+      - name: Wait for the test server
+        run: |
+          for _ in $(seq 120); do [ -f "$RUNNER_TEMP/server.ready" ] && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+      - name: Test
+        id: test
+        env:
+          TEST_RUNNER_UNIBOX_TEST_SERVER: http://localhost:8008
+        run: |
+          xcodebuild test-without-building -project Unibox.xcodeproj -scheme Unibox \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
+            -parallel-testing-enabled NO -collect-test-diagnostics never -resultBundlePath results.xcresult
+      - name: Collect screenshots
+        if: always() && steps.test.outcome != 'skipped'
+        run: |
+          xcrun xcresulttool export attachments --path results.xcresult --output-path exported
+          python3 - <<'PY'
+          import json, pathlib, re, shutil
+          target = pathlib.Path("screenshots"); target.mkdir()
+          for test in json.load(open("exported/manifest.json")):
+              for item in test["attachments"]:
+                  name = re.sub(r"_\d+_[0-9A-F-]{36}", "", item["suggestedHumanReadableName"])
+                  shutil.copy(pathlib.Path("exported", item["exportedFileName"]), target / name)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.test.outcome != 'skipped'
+        with:
+          name: screenshots
+          path: screenshots
+          if-no-files-found: ignore
+      - name: Record the test result on the pull request build
+        if: always() && env.CAN_PUBLISH_PR == 'true' && steps.test.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$PR_TAG" --notes "$NOTES ${{ steps.test.outcome == 'success' && 'All tests passed.' || 'Some tests failed.' }}"
       - name: Publish release
         if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 ci/make_source.py "$VERSION" Pip.ipa > source.json
-          gh release create "v$VERSION" Pip.ipa source.json --latest --target "$SHA" --title "Pip $VERSION" \
-            --notes "Unsigned build. Sign it with your own certificate, for example in Feather."
+          gh release create "v$VERSION" Pip.ipa source.json --latest --target "$SHA" --title "Pip $VERSION" --notes "$NOTES"
