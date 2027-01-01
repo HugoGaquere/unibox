@@ -18,6 +18,9 @@ final class Inbox {
     @ObservationIgnored let media: MediaLoader
     @ObservationIgnored let search: MessageSearch
     @ObservationIgnored private var indexing: TaskHandle?
+    @ObservationIgnored let bridges: BridgeInfo
+    /// The chats already covered by a request to `bridges`.
+    @ObservationIgnored private var describedChats: Set<String> = []
     @ObservationIgnored private let account: MatrixAccount
     @ObservationIgnored private let syncService: SyncService
     @ObservationIgnored private let roomList: RoomList
@@ -31,6 +34,7 @@ final class Inbox {
         self.account = account
         media = MediaLoader(client: account.client)
         search = MessageSearch(client: account.client, ownUserId: account.stored.userId)
+        bridges = BridgeInfo(homeserver: account.stored.homeserverUrl, accessToken: account.stored.accessToken)
         notifications = await account.client.getNotificationSettings()
         // Unread counts only cover the messages that were synced, so ask for more than the latest one.
         syncService = try await account.client.syncService().withOfflineMode().withRoomListTimelineLimit(limit: 20).finish()
@@ -82,7 +86,7 @@ final class Inbox {
     private func watchBridges() async {
         for network in Network.allCases where bridgeConversations[network] == nil {
             guard let chat = bridgeChat(for: network), let room = try? roomList.room(roomId: chat.id),
-                  let conversation = try? await Conversation(chat: chat, room: room, account: account) else { continue }
+                  let conversation = try? await Conversation(chat: chat, room: room, bridges: bridges) else { continue }
             bridgeConversations[network] = conversation
             await conversation.loadHistory()
         }
@@ -126,7 +130,7 @@ final class Inbox {
     func openConversation(_ chat: Chat, at eventId: String? = nil) async throws -> Conversation {
         let room = try roomList.room(roomId: chat.id)
         try? await syncService.roomListService().setRoomSubscriptions(roomIds: [chat.id])
-        return try await Conversation(chat: chat, room: room, account: account, focusedEventId: eventId)
+        return try await Conversation(chat: chat, room: room, bridges: bridges, focusedEventId: eventId)
     }
 
     func toggleRead(_ chat: Chat) async {
@@ -196,9 +200,17 @@ final class Inbox {
                 changes.forEach { chats.apply($0) }
                 self.chats = chats
                 if !chats.isEmpty { self.hasLoaded = true }
+                self.describeNewChats()
                 await self.watchBridges()
             }
         })
+    }
+
+    private func describeNewChats() {
+        let ids = Set(chats.map(\.id))
+        guard !ids.isSubset(of: describedChats) else { return }
+        describedChats = ids
+        Task { await bridges.update() }
     }
 
     private func observeConnection() {
@@ -212,6 +224,7 @@ final class Inbox {
                     if let self, self.indexing == nil {
                         self.indexing = self.account.client.runSearchBackfill(strategy: .foreground)
                     }
+                    if let bridges = self?.bridges { Task { await bridges.update() } }
                     // A lost connection pauses sending; this lets waiting messages go out.
                     await self?.account.client.enableAllSendQueues(enable: true)
                 case .offline, .error: self?.connection = .offline

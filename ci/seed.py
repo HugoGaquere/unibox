@@ -81,7 +81,9 @@ def chat(owner, members, messages, name=None, is_portal=True):
     if owner.endswith("bot") and is_portal:
         body["initial_state"] = [{"type": "io.element.functional_members", "state_key": "",
                                   "content": {"service_members": [mxid(owner)]}},
-                                 {"type": "com.beeper.room_features", "state_key": "", "content": FEATURES}]
+                                 # Bridges file what they know about a chat under their own name.
+                                 {"type": "com.beeper.room_features", "state_key": f"localhost/{owner.removesuffix('bot')}",
+                                  "content": FEATURES}]
     room = urllib.parse.quote(call("POST", "/createRoom", tokens[owner], body)["room_id"])
     for user in everyone:
         call("POST", f"/join/{room}", tokens[user])

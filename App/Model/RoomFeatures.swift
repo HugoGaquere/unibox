@@ -2,6 +2,8 @@ import Foundation
 
 /// What a bridged chat supports, as announced by its bridge in a `com.beeper.room_features` event.
 struct RoomFeatures: Decodable, Equatable {
+    static let eventType = "com.beeper.room_features"
+
     /// -2 rejected, -1 dropped, 0 unsupported, 1 partial, 2 full.
     var reply: Int?
     var reaction: Int?
@@ -36,17 +38,6 @@ struct RoomFeatures: Decodable, Equatable {
         case editMaxAge = "edit_max_age"
         case deleteMaxAge = "delete_max_age"
         case maxTextLength = "max_text_length"
-    }
-
-    static func load(homeserver: String, accessToken: String, roomId: String) async -> RoomFeatures? {
-        let id = roomId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? roomId
-        let base = homeserver.hasSuffix("/") ? String(homeserver.dropLast()) : homeserver
-        guard let url = URL(string: "\(base)/_matrix/client/v3/rooms/\(id)/state/com.beeper.room_features/") else { return nil }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return try? JSONDecoder().decode(RoomFeatures.self, from: data)
     }
 }
 

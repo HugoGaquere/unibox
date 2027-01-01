@@ -80,7 +80,7 @@ final class ServerTests: XCTestCase {
         let inbox = try await Inbox(account: account)
         await inbox.resume()
         let mine = try await open("Lea Petit", in: inbox)
-        XCTAssertEqual(mine.rules.features?.maxTextLength, 1000)
+        try await wait("what the network allows") { mine.rules.features?.maxTextLength == 1000 }
 
         let leaAccount = try await signIn("whatsapp_2")
         let leaInbox = try await Inbox(account: leaAccount)

@@ -15,14 +15,16 @@ final class Conversation {
     let chat: Chat
     private(set) var rows: [ConversationRow] = []
     private(set) var hasLoaded = false
-    private(set) var rules: ChatRules
+    var rules: ChatRules {
+        ChatRules(isBridged: chat.network != .matrix && !chat.isBridgeChat, features: bridges.features[chat.id])
+    }
     var draft = ""
     private(set) var mode: ComposerMode = .new
     /// Set when an action failed, for an alert.
     var errorMessage: String?
 
     @ObservationIgnored private let room: Room
-    @ObservationIgnored private let account: MatrixAccount
+    @ObservationIgnored private let bridges: BridgeInfo
     @ObservationIgnored private let timeline: Timeline
     @ObservationIgnored private var items: [ConversationRow.Item] = []
     @ObservationIgnored private var handle: TaskHandle?
@@ -40,12 +42,11 @@ final class Conversation {
 
     var messages: [Message] { rows.compactMap(\.message) }
 
-    init(chat: Chat, room: Room, account: MatrixAccount, focusedEventId: String? = nil) async throws {
+    init(chat: Chat, room: Room, bridges: BridgeInfo, focusedEventId: String? = nil) async throws {
         self.focusedEventId = focusedEventId
         self.chat = chat
         self.room = room
-        self.account = account
-        rules = ChatRules(isBridged: chat.network != .matrix && !chat.isBridgeChat, features: nil)
+        self.bridges = bridges
         timeline = try await room.timelineWithConfiguration(configuration: TimelineConfiguration(
             focus: focusedEventId.map {
                 .event(eventId: $0, numContextEvents: 40, threadMode: .automatic(hideThreadedEvents: false))
@@ -58,10 +59,7 @@ final class Conversation {
 
     /// Loads what can wait until the chat is on screen.
     func start() async {
-        if rules.isBridged {
-            rules.features = await RoomFeatures.load(homeserver: account.stored.homeserverUrl,
-                                                     accessToken: account.stored.accessToken, roomId: chat.id)
-        }
+        if rules.isBridged, rules.features == nil { Task { await bridges.update() } }
         // The first page may contain few visible messages, so fill the screen.
         var attempts = 0
         while rows.count < 25, !hasAllHistory, attempts < 4 {
