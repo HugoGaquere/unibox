@@ -1,39 +1,65 @@
-# Unibox Feature Research & To-Do List
+# Pip features
 
-## How to read this file
+## Implemented
 
-This list covers what a personal unified iPhone messenger needs after the first version is stable. Unibox connects WhatsApp, Instagram, and Facebook Messenger through a self-hosted Matrix homeserver and mautrix bridges ([mautrix-whatsapp](https://github.com/mautrix/whatsapp/blob/main/pkg/connector/capabilities.go), [mautrix-meta](https://github.com/mautrix/meta/blob/main/pkg/connector/capabilities.go), [mautrix-instagram](https://github.com/mautrix/meta/blob/main/pkg/igconnector/capabilities.go)) using [matrix-rust-components-swift](https://github.com/element-hq/matrix-rust-components-swift) on iOS 17+.
+The pull request that builds a feature also moves it here. It counts as working once the automatic tests pass and
+it has been tried on an iPhone.
 
-Each item in **Later** has:
-- **Value** (`high`, `medium`, `low`): payoff for one person using Unibox daily on one iPhone.
-- **Effort** (`small`, `medium`, `large`): rough build effort.
-- **Feasibility**: `yes`, `limited (...)`, `needs push`, `needs server work`, or `to check`. Remote push notifications (`aps-environment`) and App Groups (needed for Widgets, Share Extensions, and Notification Service Extensions) require a paid Apple Developer certificate and are marked explicitly. Local notifications (`UNCalendarNotificationTrigger`), on-device speech/translation, Face ID, and `AppIntents` work with a personal signing certificate.
+### Working (version 0.1.1)
+- Sign in to your own Matrix server, and stay signed in
+- Live list of chats from WhatsApp, Instagram and Messenger
+- Filter by network, and search chats by name
 
-Because mautrix bridges decrypt messages on your server to relay them, bridged chats are not end-to-end encrypted all the way to the recipient.
+### Built, still being tested ([PR 4](https://github.com/HugoGaquere/unibox/pull/4))
+
+Inbox
+- Unread chats above recent ones, with unread counts
+- Favourites, mute and archive, with Undo after archiving
+- Mark a chat as read or unread
+- `Draft:` shown for unfinished messages
+- Invitations to accept or decline
+
+Conversations
+- Read messages and load the whole history while scrolling
+- Write text, with drafts kept for each chat
+- Reply, react, edit and delete, within the limits of each network
+- See photos full screen, with zoom
+- Sending, sent, failed and read states, with Retry
+- Line above new messages, and a button to jump to the latest one
+- Messages from the bridges shown as notices
+
+App
+- Settings with each network, its bridge chat, and sign out
+- Light and dark mode, large text and VoiceOver labels
+- Pip name and icon
+<!-- media -->
 
 ---
 
-## First version
+## First version: still to build
 
-### Already built (`first-milestone`)
-- Sign-in, live chat list, network filters, search by chat name.
-
-### Already planned for v1
-- Unread-first inbox; conversations with text, photos, video, files, voice messages, replies, reactions, edits, deletions, read receipts, and typing indicators.
-- Favourites, mute, archive; unified search; starting a chat; chat details; network health; settings; light and dark mode; accessibility.
-
-### Gaps in the v1 plan (worth addressing in design now)
-- **GAP — Mark as unread:** An unread-first inbox breaks down the first time you open a chat to read it and cannot reply immediately. Needs a "Mark as unread" action on chat rows (and ideally swipe). Supported natively in `matrix-rust-sdk` via `Room::set_unread_flag` (`m.marked_unread`). Sources: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-managing-your-inbox), [WhatsApp](https://faq.whatsapp.com/1470216183498937), [matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/room/mod.rs).
-- **GAP — Draft persistence and inbox draft indicator:** Leaving a half-typed message to check another chat should never lose your text, and the chat list row should show a `Draft:` preview so unfinished replies are not forgotten. Supported by `save_composer_draft` / `load_composer_draft` in `matrix-rust-sdk`. Sources: [Telegram](https://telegram.org/blog/drafts), [WhatsApp](https://me.mashable.com/tech/49034/whatsapp-launches-message-drafts-feature-to-save-incomplete-chats).
-- **GAP — Message requests (Instagram and Messenger):** Messages from people you are not connected with arrive as Message Requests (or Matrix room invites) and require an Accept / Decline flow. Both `mautrix-meta` and `mautrix-instagram` expose `MessageRequest` with accept-button support; v1 needs a place in the inbox and a banner in the chat view for pending requests. Sources: [mautrix-meta](https://github.com/mautrix/meta/blob/main/pkg/connector/capabilities.go), [Apple Messages](https://support.apple.com/guide/iphone/report-spam-and-block-senders-iph3f94d910d/ios).
-- **GAP — Per-network capability limits, fallback cards, and "Open in native app":** Bridges differ sharply (for example: Instagram web sessions reject generic files, drop media captions, and cap messages at 1,000 characters; WhatsApp caps edits at 15 minutes and deletions at 48 hours; Instagram Reels/Stories, view-once media, and missed calls cannot be handled natively). In [r/beeper discussions](https://www.reddit.com/r/beeper/comments/1jszqu9/things_that_are_stopping_me_from_moving_to_beeper/) and [feature requests](https://www.reddit.com/r/beeper/comments/1gzznwc/emergent_feature_requests/), unsupported media and silent send failures are a top reason people switch back to native apps. v1 should respect per-network limits in the composer, render clean fallback cards for unsupported items, and include a one-tap "Open in WhatsApp / Instagram / Messenger" escape hatch in Chat Details.
-- **GAP — Offline send queue and failed-message retry states:** Spotty mobile connections and brief bridge hiccups cause "still sending" loops if the UI lacks explicit states. `matrix-rust-sdk` includes a built-in send queue (`enable_send_queue`, `retry_send`, `abort_send`); v1 message bubbles need clear sending, failed, and tap-to-retry states. Sources: [matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/timeline/mod.rs), [r/beeper bug reports](https://www.reddit.com/r/beeper/comments/1oc32bw/beeper_ios_bugs/).
-- **GAP — In-chat unread divider and jump-to-unread / jump-to-bottom button:** Opening an active group chat with 30 new messages should show a divider where unread messages begin and let you jump straight to the first unread message or back to the latest message. Supported via `fully_read_event_id` in `matrix-rust-sdk`. Sources: [Element X](https://github.com/element-hq/element-x-ios/pull/6432), [Apple Messages](https://support.apple.com/guide/iphone/keep-track-of-messages-iphe9b48b89e/ios), [Beeper](https://help.beeper.com/en_US/beeper-plus/merge-chats-getting-started-guide).
-- **GAP — `@Mentions` composer autocomplete and highlighting:** Typing `@` in a group chat should suggest members, send proper Matrix intentional mentions (`FmtUserLink` / `FmtAtRoomMention`, supported by all three bridges), and visually highlight messages that mention you—especially in muted chats. Sources: [WhatsApp](https://blog.whatsapp.com/never-miss-what-matters-in-your-group-chats), [mautrix-whatsapp](https://github.com/mautrix/whatsapp/blob/main/pkg/connector/capabilities.go).
+- [ ] Search inside messages
+- [ ] Start a new chat
+- [ ] Chat details
+- [ ] Network health, with a warning when a network stops working
+- [ ] Typing indicators
+- [ ] Notifications (on hold)
+- [ ] **Message requests (Instagram and Messenger):** Messages from people you are not connected with arrive as Message Requests (or Matrix room invites) and require an Accept / Decline flow. Both `mautrix-meta` and `mautrix-instagram` expose `MessageRequest` with accept-button support; v1 needs a place in the inbox and a banner in the chat view for pending requests. Sources: [mautrix-meta](https://github.com/mautrix/meta/blob/main/pkg/connector/capabilities.go), [Apple Messages](https://support.apple.com/guide/iphone/report-spam-and-block-senders-iph3f94d910d/ios).
+- [ ] **Per-network capability limits, fallback cards, and "Open in native app":** Bridges differ sharply (for example: Instagram web sessions reject generic files, drop media captions, and cap messages at 1,000 characters; WhatsApp caps edits at 15 minutes and deletions at 48 hours; Instagram Reels/Stories, view-once media, and missed calls cannot be handled natively). In [r/beeper discussions](https://www.reddit.com/r/beeper/comments/1jszqu9/things_that_are_stopping_me_from_moving_to_beeper/) and [feature requests](https://www.reddit.com/r/beeper/comments/1gzznwc/emergent_feature_requests/), unsupported media and silent send failures are a top reason people switch back to native apps. v1 should respect per-network limits in the composer, render clean fallback cards for unsupported items, and include a one-tap "Open in WhatsApp / Instagram / Messenger" escape hatch in Chat Details.
+- [ ] **`@Mentions` composer autocomplete and highlighting:** Typing `@` in a group chat should suggest members, send proper Matrix intentional mentions (`FmtUserLink` / `FmtAtRoomMention`, supported by all three bridges), and visually highlight messages that mention you—especially in muted chats. Sources: [WhatsApp](https://blog.whatsapp.com/never-miss-what-matters-in-your-group-chats), [mautrix-whatsapp](https://github.com/mautrix/whatsapp/blob/main/pkg/connector/capabilities.go).
 
 ---
 
 ## Later
+
+This list covers what a personal unified iPhone messenger needs after the first version is stable. Pip connects WhatsApp, Instagram, and Facebook Messenger through a self-hosted Matrix homeserver and mautrix bridges ([mautrix-whatsapp](https://github.com/mautrix/whatsapp/blob/main/pkg/connector/capabilities.go), [mautrix-meta](https://github.com/mautrix/meta/blob/main/pkg/connector/capabilities.go), [mautrix-instagram](https://github.com/mautrix/meta/blob/main/pkg/igconnector/capabilities.go)) using [matrix-rust-components-swift](https://github.com/element-hq/matrix-rust-components-swift) on iOS 17+.
+
+Each item in **Later** has:
+- **Value** (`high`, `medium`, `low`): payoff for one person using Pip daily on one iPhone.
+- **Effort** (`small`, `medium`, `large`): rough build effort.
+- **Feasibility**: `yes`, `limited (...)`, `needs push`, `needs server work`, or `to check`. Remote push notifications (`aps-environment`) and App Groups (needed for Widgets, Share Extensions, and Notification Service Extensions) require a paid Apple Developer certificate and are marked explicitly. Local notifications (`UNCalendarNotificationTrigger`), on-device speech/translation, Face ID, and `AppIntents` work with a personal signing certificate.
+
+Because mautrix bridges decrypt messages on your server to relay them, bridged chats are not end-to-end encrypted all the way to the recipient.
 
 ### Catching up
 
@@ -80,13 +106,13 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 - [ ] **In-chat search with jump-to-message** — Search keywords inside the current conversation and step through matching messages in context.
   Apps: [Beeper requests](https://www.reddit.com/r/beeper/comments/1gzznwc/emergent_feature_requests/), WhatsApp, Telegram, Apple Messages · Value: high · Effort: small · Feasibility: limited (fast over cached events via `matrix-rust-sdk` [SearchService](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/search_service.rs); older uncached history requires local backfill or server-side search).
 - [ ] **Bookmarks / Starred messages** — Save important messages (addresses, confirmation numbers, links) from any network into one private Bookmarks view.
-  Apps: [Beeper](https://help.beeper.com/en_US/quick-references/bookmarks), [Telegram](https://telegram.org/blog/new-saved-messages-and-9-more), WhatsApp · Value: high · Effort: small · Feasibility: yes (store room and event IDs in Matrix account data via `Client::set_account_data`; private to Unibox, not synced to WhatsApp Starred Messages).
+  Apps: [Beeper](https://help.beeper.com/en_US/quick-references/bookmarks), [Telegram](https://telegram.org/blog/new-saved-messages-and-9-more), WhatsApp · Value: high · Effort: small · Feasibility: yes (store room and event IDs in Matrix account data via `Client::set_account_data`; private to Pip, not synced to WhatsApp Starred Messages).
 - [ ] **Search filter chips (network, sender, media type, date)** — Narrow unified search results with quick filters such as network, sender, has-photo, has-file, or has-link.
   Apps: [Beeper](https://help.beeper.com/en_US/desktop/useful-desktop-search-filters), [WhatsApp](https://faq.whatsapp.com/1470216183498937), Telegram · Value: high · Effort: medium · Feasibility: limited (works well over locally indexed Matrix history; unindexed remote history is limited by homeserver search capabilities).
 - [ ] **Jump to date (calendar picker)** — Pick a date on a calendar inside a chat to jump straight to that day's messages without endless scrolling.
   Apps: [Beeper](https://www.beeper.com/changelog/ios/4.0.17-12572), [Telegram](https://telegram.org/blog/shared-media-scrolling-calendar-join-requests-and-more) · Value: medium · Effort: medium · Feasibility: to check (verify whether `matrix-rust-components-swift` exposes Matrix's `/timestamp_to_event` endpoint or if it needs a direct HTTP call to the homeserver).
 - [ ] **Pinned messages inside a chat** — Pin key messages (an address, gate code, or plan) to a collapsible banner at the top of a conversation.
-  Apps: [WhatsApp](https://faq.whatsapp.com/294619079641794), [Instagram](https://about.instagram.com/blog/announcements/new-instagram-dm-update-2025), [Element X](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/timeline/mod.rs), Signal · Value: medium · Effort: small · Feasibility: limited (works inside Unibox via `Timeline::pin_event` and `TimelineFocus::PinnedEvents`, but `mautrix-whatsapp` and `mautrix-meta` do not currently advertise pin syncing with native apps).
+  Apps: [WhatsApp](https://faq.whatsapp.com/294619079641794), [Instagram](https://about.instagram.com/blog/announcements/new-instagram-dm-update-2025), [Element X](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/timeline/mod.rs), Signal · Value: medium · Effort: small · Feasibility: limited (works inside Pip via `Timeline::pin_event` and `TimelineFocus::PinnedEvents`, but `mautrix-whatsapp` and `mautrix-meta` do not currently advertise pin syncing with native apps).
 - [ ] **Note to Self (personal scratchpad)** — Keep a pinned self-chat for jotting down links, photos, and quick thoughts, either via a private Matrix room or WhatsApp's bridged "Message Yourself" chat.
   Apps: [Beeper](https://help.beeper.com/en_US/quick-references/note-to-self-what-is-it), [Signal](https://support.signal.org/hc/en-us/articles/360043272451-Note-to-Self), [Telegram](https://telegram.org/blog/new-saved-messages-and-9-more), [WhatsApp](https://github.com/mautrix/whatsapp/blob/main/pkg/connector/capabilities.go) · Value: medium · Effort: small · Feasibility: yes.
 
@@ -102,7 +128,7 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
   Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-managing-your-inbox), [Apple Messages](https://support.apple.com/guide/iphone/keep-track-of-messages-iphe9b48b89e/ios) · Value: medium · Effort: small · Feasibility: yes (`Room::set_is_favourite` in `matrix-rust-sdk` accepts a `tag_order` value).
 - [ ] **Custom contact nicknames** — Override cryptic handles (especially Instagram usernames) with the person's real name locally across the inbox and search.
   Apps: [Instagram](https://about.fb.com/news/2024/11/new-ways-to-connect-through-dms/), [Beeper](https://help.beeper.com/en_US/quick-references/manage-contacts-beeper) · Value: medium · Effort: small · Feasibility: yes (local or Matrix account-data name overrides; does not rename the remote chat).
-- [ ] **Group management in Chat Details** — Edit group title, photo, and description, add or remove members, and leave a group directly from Unibox.
+- [ ] **Group management in Chat Details** — Edit group title, photo, and description, add or remove members, and leave a group directly from Pip.
   Apps: WhatsApp, Messenger, Instagram, [Element X](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/room/mod.rs) · Value: medium · Effort: medium · Feasibility: limited (`mautrix-whatsapp` and `mautrix-meta` support name, avatar, invite, kick, and leave in standard groups; encrypted Messenger does not support name/avatar changes, and Instagram admin roles are restricted).
 
 ### Media, voice, and rich content
@@ -147,7 +173,7 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 - [ ] **Smart notification modes (Mentions-only, timed mute, keywords)** — Mute a chat for a fixed duration (1 hour, 8 hours, 1 week) or notify only on `@mentions`, replies, or chosen keywords.
   Apps: [Element X](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/notification_settings.rs), [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-managing-your-inbox), WhatsApp, Telegram · Value: high · Effort: small · Feasibility: needs push (Matrix push rules work via `NotificationSettings` and control in-app unread highlights right away, but background banners require APNs).
-- [ ] **iOS Focus Filters** — Tie iPhone Focus modes (Work, Personal, Sleep) to Unibox labels or networks so Work Focus shows only work chats and hides personal clutter.
+- [ ] **iOS Focus Filters** — Tie iPhone Focus modes (Work, Personal, Sleep) to Pip labels or networks so Work Focus shows only work chats and hides personal clutter.
   Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-using-focus-modes-with-beeper), Apple Messages · Value: high · Effort: medium · Feasibility: yes (Apple [Focus Filters](https://developer.apple.com/documentation/appintents/focus) via `AppIntents` work without Push or App Groups; silencing background alerts additionally needs push).
 - [ ] **Active Hours per label** — Put a recurring schedule on a label (for example, weekdays 9:00–18:00 for Work) so those chats automatically tuck away outside active hours.
   Apps: [Beeper](https://www.beeper.com/changelog) · Value: medium · Effort: medium · Feasibility: limited (hiding chats in the app UI works locally; muting background alerts on schedule needs push).
@@ -162,7 +188,7 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 - [ ] **Customizable inbox swipe gestures** — Configure Swipe Left and Swipe Right on inbox rows to trigger your preferred actions (Mark Read/Unread, Archive, Mute, Pin, Snooze, Low Priority, Remind Me).
   Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-app-settings), Telegram · Value: high · Effort: small · Feasibility: yes.
-- [ ] **iOS Share Extension (share into Unibox)** — Share links, photos, and files from Safari, Photos, or any app straight into one or several Unibox chats.
+- [ ] **iOS Share Extension (share into Pip)** — Share links, photos, and files from Safari, Photos, or any app straight into one or several Pip chats.
   Apps: [Element X](https://github.com/element-hq/element-x-ios/pull/6620), WhatsApp, Telegram, Beeper · Value: high · Effort: medium · Feasibility: limited (requires a Share Extension target and an App Group entitlement to share the Matrix session, which needs a paid Apple Developer account; free personal profiles strip App Groups).
 - [ ] **Inbox density and composer preferences** — Switch between compact and detailed inbox rows, toggle colored network icons, disable GIF autoplay, and choose whether the Return key sends or inserts a newline.
   Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-app-settings), [Beeper iOS v4.0.17](https://www.beeper.com/changelog/ios/4.0.17-12572) · Value: medium · Effort: small · Feasibility: yes.
@@ -206,7 +232,7 @@ The ten features to add first once v1 is stable, ordered by daily payoff per uni
 - **Silent messages ("Send without sound")** — [Telegram-specific feature](https://telegram.org/blog/silent-messages-slow-mode); WhatsApp, Messenger, and Instagram bridges have no way to silence a recipient's phone.
 - **Live location broadcasting** — Although `matrix-rust-sdk` includes live location APIs, neither `mautrix-whatsapp` nor `mautrix-meta` bridges live location streams ([mautrix-meta roadmap](https://github.com/mautrix/meta/blob/main/ROADMAP.md)). Static pins are enough.
 - **Animated text effects, screen effects, and synced chat themes** — Proprietary to Apple Messages, Instagram, and Messenger; bridges do not sync them across networks.
-- **Instagram Stories / Notes / WhatsApp Status creation and feeds** — Bridges only surface story replies or basic status updates; building social feeds works against Unibox's calm inbox goal.
-- **Multi-account switching, shared team inboxes, and CRM pipelines** — Unibox is for one person on one iPhone; adding multi-account UI, team assignment, or client pipelines adds major complexity for no benefit.
+- **Instagram Stories / Notes / WhatsApp Status creation and feeds** — Bridges only surface story replies or basic status updates; building social feeds works against Pip's calm inbox goal.
+- **Multi-account switching, shared team inboxes, and CRM pipelines** — Pip is for one person on one iPhone; adding multi-account UI, team assignment, or client pipelines adds major complexity for no benefit.
 - **Cloud AI assistant, auto-replies, or server-side message summaries** — Requires paid cloud LLM APIs or heavy server hardware and sends private chats to third parties; on-device transcription and translation cover the practical wins privately.
 - **Standalone Apple Watch app** — High maintenance cost and paid-signing requirements; if push notifications are enabled later, iOS mirrors notifications to Apple Watch automatically.

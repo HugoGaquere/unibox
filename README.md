@@ -5,9 +5,7 @@
 A native iOS inbox for WhatsApp, Instagram, Messenger and other networks, through your own
 [Matrix](https://matrix.org) server and its [mautrix bridges](https://docs.mau.fi/bridges/).
 
-**Status: early.** You can read and write text, see photos, reply, react, edit and delete, and organise your
-inbox. Not there yet: sending photos and files, playing voice messages and videos, searching inside messages,
-starting new chats, and notifications.
+**Status: early.** [What works and what comes next](features.md).
 
 ## Install
 
