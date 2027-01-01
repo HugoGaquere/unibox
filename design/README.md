@@ -1,10 +1,16 @@
-# Unibox for iPhone
+# Pip for iPhone
 
 **Build direction A with one change.** Unread sits above Recent. Keep the clean white list, blue actions and bubbles, horizontal network filters and small letter badges. A person checking in between other tasks should immediately see who needs a reply, which account will send it and whether any messages have stopped arriving.
 
 <img src="mockups/light/inbox.png" width="31%" alt="Inbox with three unread conversations"> <img src="mockups/light/chat.png" width="31%" alt="WhatsApp conversation showing a photo, reaction and voice message"> <img src="mockups/dark/inbox.png" width="31%" alt="Inbox in dark mode">
 
-Use the [light](mockups/light) and [dark](mockups/dark) boards as references at 402 × 874 pt, exported at 2×. [Editable sources and export instructions](mockups/source/README.md) · [Icon proposal](icon/unibox.png) · [Icon source](icon/unibox.svg). The earlier [studies](mockups/directions) record the decision only.
+Use the [light](mockups/light) and [dark](mockups/dark) boards as references at 402 × 874 pt, exported at 2×. [Editable sources and export instructions](mockups/source/README.md) · [App icon](icon/pip.png) · [Icon source](icon/pip.svg). The earlier [studies](mockups/directions) record the decision only.
+
+## App identity
+
+<img src="icon/pip.png" width="96" alt="Pip, a black bird with a cream wing and an orange beak on yellow">
+
+Use **Pip** as the Home Screen name and in all app copy. Supply the [opaque 1024 × 1024 PNG](icon/pip.png) at its full square size. Let iOS mask the corners. The original bird faces right. Keep the yellow gradient, white wing and clear space around it. Use a 94 pt rounded version on [sign-in](mockups/light/sign-in.png) and [first sync](mockups/light/sync.png). Keep the existing blue controls and outgoing bubbles.
 
 ## One inbox, one stack
 
@@ -23,7 +29,7 @@ Use the [light](mockups/light) and [dark](mockups/dark) boards as references at 
 
 **Network.** Place WA, IG or Msg on the avatar’s lower trailing edge, 18 pt fill with 5 pt horizontal padding and a 2 pt canvas ring. Use plain letters and independent colours, no logos. Expand names in conversation headers, details, search, pickers and VoiceOver. Use confirmed bridge metadata. Reserve MX for confirmed native rooms and use “Unknown network” in details when unresolved.
 
-**Actions.** Swipe right to toggle read. [Swipe left](mockups/light/swipe.png) for Mute and Archive, or Unarchive. [Long press](mockups/light/chat-actions.png) also offers Favourite. Offer Undo for Archive. Map Archive to low priority and keep new arrivals there. Explain these settings affect Unibox, with no promise of changes in the source app. Keep actions per chat for v1. Show pending invites in a counted Invitations row above Unread. Review the sender and network before Accept or Decline.
+**Actions.** Swipe right to toggle read. [Swipe left](mockups/light/swipe.png) for Mute and Archive, or Unarchive. [Long press](mockups/light/chat-actions.png) also offers Favourite. Offer Undo for Archive. Map Archive to low priority and keep new arrivals there. Explain these settings affect Pip, with no promise of changes in the source app. Keep actions per chat for v1. Show pending invites in a counted Invitations row above Unread. Review the sender and network before Accept or Decline.
 
 ## Conversation
 

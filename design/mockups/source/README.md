@@ -1,8 +1,8 @@
-# Unibox artboards
+# Pip artboards
 
 Open [screens.html](screens.html) locally to see the final inbox. Append `?light/group` or `?dark/chat` to switch boards. Use the folder and filename of any exported board without its .png extension. Each canvas is 402 × 874 pt at 2×. These are static states with invented data.
 
-Edit [screens.js](screens.js) for screen composition and [screens.css](screens.css) for layout and colour. The final screens also use the shared primitives in [studies.js](studies.js) and [studies.css](studies.css). The original layered speech bubble icon is drawn in [unibox.svg](../../icon/unibox.svg). The system supplies its corner mask.
+Edit [screens.js](screens.js) for screen composition and [screens.css](screens.css) for layout and colour. The final screens also use the shared primitives in [studies.js](studies.js) and [studies.css](studies.css). The original Pip bird is drawn in [pip.svg](../../icon/pip.svg). The system supplies its corner mask.
 
 With Playwright for Python and its bundled Chromium installed, run the following from this directory. The full export also renders the opaque 1024 px icon. Rendering needs no network access.
 

@@ -28,7 +28,7 @@ const line=(label,value='',symbol='',end=arrow,cls='')=>`<div class="line ${cls}
 const button=(text,cls='')=>`<div class="button ${cls}">${text}</div>`
 const person=(n,name,subtitle='',end=arrow)=>`<div class="person">${photo(n)}<div>${name}${subtitle?`<small>${subtitle}</small>`:''}</div>${end}</div>`
 const spin='<i class="spinner"></i>'
-const logo='<img class="logo" src="../../icon/unibox.svg" alt="Unibox">'
+const logo='<img class="logo" src="../../icon/pip.svg" alt="Pip">'
 const note=t=>`<p class="note">${t}</p>`
 const banner=(name,info,symbol='alert',cls='')=>`<div class="banner ${cls}">${symbol==='spinner'?spin:icon(symbol)}<div><b>${name}</b><small>${info}</small></div>${cls?'':arrow}</div>`
 const lost=banner('WhatsApp needs attention','Messages have stopped. Reconnect')
@@ -58,7 +58,7 @@ const networksMenu=menu([['Inbox','tick'],['Favourites','star'],['Archived','arc
 const alert=(t,d,cta)=>`<div class="dialog"><b>${t}</b><small>${d}</small><div><span>Cancel</span><strong class="bad">${cta}</strong></div></div>`
 const settingsHead=nav('Settings',close)
 const health=set('Networks',line('WhatsApp','Needs attention','alert',arrow,'warn')+line('Instagram','Connected','tick')+line('Messenger','Not checked yet','link'))
-const settings=settingsHead+set('',person(8,'Robin Reed','@robin:example.org'))+health+set('Preferences',line('Appearance','System','moon')+line('Storage','1.2 GB','storage'))+note('Favourites, muted chats and the archive are managed in Unibox.')+set('',line('Sign out','','','','bad'))
+const settings=settingsHead+set('',person(8,'Robin Reed','@robin:example.org'))+health+set('Preferences',line('Appearance','System','moon')+line('Storage','1.2 GB','storage'))+note('Favourites, muted chats and the archive are managed in Pip.')+set('',line('Sign out','','','','bad'))
 const lookup=nav('New chat',close)+set('',line('Network','Instagram','',icon('down',17)))+glass(icon('search',20)+'june.park'+icon('x',16),'lookup')
 const found=set('On Instagram',person(3,'June Park','@june.park  ·  Instagram'))+note('You’ll send messages to this Instagram account.')
 const people=person(8,'Robin Reed','You')+person(7,'Nina Hayes')+person(5,'Theo Costa')
@@ -76,7 +76,7 @@ const screens={
   reconnecting:inboxTop+banner('Reconnecting…','Last synced at 9:34.','spinner','quiet')+list('Unread',[chats[1],chats[3]])+list('Recent',[chats[2],chats[4],chats[5]])+toolbar,
   empty:inboxTop+empty('inbox','No chats yet','Start a conversation or check your connected networks.','New chat')+toolbar,
   error:titleBar('Inbox',profile)+empty('alert','Can’t load chats','Your server isn’t responding. Check your connection and try again.','Try again'),
-  'sign-in':`<div class="welcome">${logo}<h1>Unibox</h1>Sign in to your Matrix server.</div>`+set('',line('Server','matrix.example.org','','','input')+line('Username','robin','','','input')+line('Password','••••••••••••','','','input'))+button('Sign in')+note('Your password goes to your Matrix server. Unibox doesn’t save it.'),
+  'sign-in':`<div class="welcome">${logo}<h1>Pip</h1>Sign in to your Matrix server.</div>`+set('',line('Server','matrix.example.org','','','input')+line('Username','robin','','','input')+line('Password','••••••••••••','','','input'))+button('Sign in')+note('Your password goes to your Matrix server. Pip doesn’t save it.'),
   sync:`<div class="welcome">${logo}<h1>Syncing chats</h1><p>Recent chats will appear first. Older messages may take longer.</p>${spin}</div>`,
   'message-actions':overlay(conversation(true),`<div class="reactbar">${icon('heart',26)}<span>👍</span><span>😂</span><span>😮</span><span>😢</span>${icon('plus')}</div>`+msg('Wow. Can we get there by train?','mine')+menu([['Reply','reply'],['Copy','copy'],['Edit','edit'],['Delete','trash','bad break']]),'messagePop'),
   'sending':chatHead+timeLine(date+msg('I’ll book the tickets now.')+receipt('Edited','left')+msg('Message deleted','deleted')+msg('I’ll get the return tickets.','mine')+receipt('Sent to server 9:32')+banner('WhatsApp couldn’t send this','Open the bridge chat for details.')+msg('Can you try the 7:45?','mine')+receipt('Failed to send','bad')+'<div class="retry">Retry <span>Delete</span></div>'+msg('The later one works too.','mine')+receipt('Sending…'))+composer,
@@ -88,14 +88,14 @@ const screens={
   'lookup-loading':lookup+empty('spinner','Searching Instagram…',''),
   'lookup-empty':lookup+empty('search','No match found','Check the username or try another network.'),
   'lookup-disconnected':nav('New chat',close)+set('',line('Network','WhatsApp','',icon('down',17)))+lost+note('Choose another network or reconnect WhatsApp to start a chat.'),
-  details:nav('Chat details')+`<div class="hero">${photo(6)}<h3>Sunday Club</h3><small class="Msg">Messenger · 6 people</small></div>`+set('',line('Favourite','<i class="toggle"></i>','star','')+line('Mute','Until turned off','mute')+line('Shared media','38','photo'))+note('Favourites, mute and archive apply in Unibox only.')+set('Members',people+line('See all 6','','',arrow,'tint'))+set('',line('Network','Messenger','link')),
+  details:nav('Chat details')+`<div class="hero">${photo(6)}<h3>Sunday Club</h3><small class="Msg">Messenger · 6 people</small></div>`+set('',line('Favourite','<i class="toggle"></i>','star','')+line('Mute','Until turned off','mute')+line('Shared media','38','photo'))+note('Favourites, mute and archive apply in Pip only.')+set('Members',people+line('See all 6','','',arrow,'tint'))+set('',line('Network','Messenger','link')),
   settings,
   'network':nav('WhatsApp')+banner('Needs attention','Checked 9:41 · Login expired','alert','expired')+set('',line('Check connection','','link','','tint')+line('Reconnect','','',''+arrow,'tint')+line('Open bridge chat','','reply'))+set('How messages travel', '<div class="prose">The WhatsApp bridge on your Matrix server decrypts messages to relay them between networks.</div>')+note('Your saved chats are still available. New WhatsApp messages won’t arrive until you reconnect.'),
-  reconnect:nav('Reconnect')+`<div class="instructions"><h1>Link WhatsApp</h1><p>Use a second screen to display the QR code for your phone.</p>${['Open your bridge chat in a Matrix client on another screen.','Send “login” to the WhatsApp bridge there to get a QR code.','On this iPhone, open WhatsApp → Settings → Linked Devices → Link a Device. Scan the code.','Return to Unibox and check the connection.'].map((s,i)=>'<div><b>'+(i+1)+'</b>'+s+'</div>').join('')}</div>`+button('Open bridge chat')+button('Check connection','plain'),
+  reconnect:nav('Reconnect')+`<div class="instructions"><h1>Link WhatsApp</h1><p>Use a second screen to display the QR code for your phone.</p>${['Open your bridge chat in a Matrix client on another screen.','Send “login” to the WhatsApp bridge there to get a QR code.','On this iPhone, open WhatsApp → Settings → Linked Devices → Link a Device. Scan the code.','Return to Pip and check the connection.'].map((s,i)=>'<div><b>'+(i+1)+'</b>'+s+'</div>').join('')}</div>`+button('Open bridge chat')+button('Check connection','plain'),
   'appearance':nav('Appearance')+set('Theme',line('System','','',icon('tick'),'tint')+line('Light','','','')+line('Dark','','',''))+note('System follows the appearance of your iPhone.')+set('Preview',row(chats[0],true))+timeLine(msg('Still up for a hike on Sunday?')+msg('Absolutely. Where to?','mine')),
   'storage':nav('Storage')+`<div class="usage"><h1>1.2 GB</h1>Used on this iPhone<div></div></div>`+set('',line('Cached media','900 MB','photo','')+line('Messages and index','300 MB','storage',''))+set('',line('Clear media cache','','','','bad'))+note('This removes downloaded copies from this iPhone. You’ll need a connection to download them again. Your messages and drafts stay here.'),
   'account':nav('Account')+`<div class="hero">${photo(8)}<h3>Robin Reed</h3>@robin:example.org</div>`+set('',line('Server','matrix.example.org','','')+line('Version','1.0','',''))+set('',line('Sign out','','','','bad')),
-  'sign-out':overlay(settings,alert('Sign out of Unibox?','This removes local chat data from this iPhone. Make sure you can restore encrypted history before signing out.','Sign out'))
+  'sign-out':overlay(settings,alert('Sign out of Pip?','This removes local chat data from this iPhone. Make sure you can restore encrypted history before signing out.','Sign out'))
 }
 const mutedRow=row(chats[2],true).replace('coffee?</span></div>','coffee?</span><i class="quietDot"></i></div>')
 const swipe='<div class="swipe"><div>'+icon('mute')+'Mute</div><div>'+icon('archive')+'Archive</div></div>'

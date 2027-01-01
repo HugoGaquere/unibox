@@ -25,7 +25,7 @@ with sync_playwright() as pw:
         page.screenshot(path=root.parent/(screen_id+'.png'))
     if len(sys.argv)==1:
         page = browser.new_page(viewport={"width":1024,"height":1024})
-        icon = root.parents[1]/'icon'/'unibox.svg'
+        icon = root.parents[1]/'icon'/'pip.svg'
         page.goto(icon.as_uri())
         page.screenshot(path=icon.with_suffix('.png'))
     browser.close()
