@@ -12,6 +12,8 @@ final class AppModel {
     }
 
     private(set) var phase: Phase = .launching
+    /// Kept here rather than in a screen, so that anything that leads into the app can open a chat.
+    let router = Router()
     /// Keeps playing while you move through the app.
     let player = VoicePlayer()
     @ObservationIgnored private var hasStarted = false
@@ -66,6 +68,7 @@ final class AppModel {
             await account.signOut()
         }
         SessionStore.clear()
+        router.reset()
         phase = .signedOut
     }
 
@@ -73,6 +76,7 @@ final class AppModel {
     func clearMedia() async {
         guard case .signedIn(let account, let inbox) = phase else { return }
         player.stop()
+        router.reset()
         phase = .launching
         await inbox.close()
         account.deleteMedia()

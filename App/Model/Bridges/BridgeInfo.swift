@@ -55,17 +55,7 @@ final class BridgeInfo {
     }
 
     private func fetch() async -> Bool {
-        var components = URLComponents(string: "\(homeserver)/_matrix/client/unstable/org.matrix.simplified_msc3575/sync")
-        components?.queryItems = [URLQueryItem(name: "timeout", value: "0")] + (position.map { [URLQueryItem(name: "pos", value: $0)] } ?? [])
-        guard let url = components?.url else { return false }
-        var request = URLRequest(url: url, timeoutInterval: 20)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(Self.query.utf8)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let changes = try? JSONDecoder().decode(Changes.self, from: data) else { return false }
+        guard let changes = await Self.changes(homeserver: homeserver, accessToken: accessToken, position: position) else { return false }
         // Without a position the server describes every chat, which replaces what was saved.
         var saved = position == nil ? Saved(features: [:], requests: []) : Saved(features: features, requests: requests)
         position = changes.pos
@@ -81,12 +71,31 @@ final class BridgeInfo {
         guard saved.features != features || saved.requests != requests else { return true }
         features = saved.features
         requests = saved.requests
-        if let cache { try? JSONEncoder().encode(saved).write(to: cache, options: .atomic) }
+        if let cache { await Self.write(saved, to: cache) }
         return true
     }
 
+    /// Not on the main thread: the description of a few hundred chats takes a while to read.
+    private nonisolated static func changes(homeserver: String, accessToken: String, position: String?) async -> Changes? {
+        var components = URLComponents(string: "\(homeserver)/_matrix/client/unstable/org.matrix.simplified_msc3575/sync")
+        components?.queryItems = [URLQueryItem(name: "timeout", value: "0")] + (position.map { [URLQueryItem(name: "pos", value: $0)] } ?? [])
+        guard let url = components?.url else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(query.utf8)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(Changes.self, from: data)
+    }
+
+    private nonisolated static func write(_ saved: Saved, to cache: URL) async {
+        try? JSONEncoder().encode(saved).write(to: cache, options: .atomic)
+    }
+
     // Bridges store these under their own name, which the server's owner chose. Hence any state key.
-    private static let query = """
+    private nonisolated static let query = """
         {"conn_id": "pip-bridges", "lists": {"all": {"ranges": [[0, 9999]], "timeline_limit": 0, \
         "required_state": [["\(RoomFeatures.eventType)", "*"], ["\(Changes.Bridge.eventType)", "*"]]}}}
         """

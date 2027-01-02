@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The message box: three separate glass shapes, with what you reply to or edit inside the middle one.
 struct Composer: View {
-    @Bindable var conversation: Conversation
+    let conversation: Conversation
+    @Bindable var draft: MessageDraft
     let isOnline: Bool
     /// The network is signed out, so nothing would arrive.
     let isPaused: Bool
@@ -24,13 +25,13 @@ struct Composer: View {
     }
 
     private var canDeliver: Bool { isOnline && !isPaused }
-    private var hasText: Bool { !conversation.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var hasText: Bool { !draft.isBlank }
     private var isTooLong: Bool { (conversation.remainingCharacters ?? 0) < 0 }
 
     var body: some View {
         VStack(spacing: 8) {
             notice
-            if recorder.state == .idle, conversation.mentionQuery != nil { MentionList(conversation: conversation) }
+            if recorder.state == .idle, conversation.isMentioning { MentionList(conversation: conversation) }
             GlassGroup {
                 HStack(alignment: .bottom, spacing: 8) {
                     leadingControl
@@ -39,7 +40,7 @@ struct Composer: View {
                 }
             }
         }
-        .onChange(of: conversation.draft) { old, _ in conversation.removeBrokenMentions(before: old) }
+        .onChange(of: draft.text) { old, _ in draft.removeBrokenMentions(before: old) }
         .onChange(of: isTooLong) { _, isTooLong in
             guard isTooLong, let remaining = conversation.remainingCharacters else { return }
             AccessibilityNotification.Announcement("\(-remaining) characters over limit").post()
@@ -98,7 +99,7 @@ struct Composer: View {
             } label: { Glyph(symbol: "trash") }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Discard recording")
-        } else if !conversation.mode.isEdit {
+        } else if !draft.mode.isEdit {
             AttachmentButton(rules: conversation.rules) { picked = PickedAttachments(items: $0) }
                 onError: { conversation.show($0) }
         }
@@ -109,7 +110,7 @@ struct Composer: View {
             context
             switch recorder.state {
             case .idle:
-                TextField("Message", text: $conversation.draft, prompt: Text("Message").foregroundStyle(Theme.secondary), axis: .vertical)
+                TextField("Message", text: $draft.text, prompt: Text("Message").foregroundStyle(Theme.secondary), axis: .vertical)
                     .textFieldStyle(.plain)
                     // Six lines of very large text would leave no room for the conversation.
                     .lineLimit(1...(typeSize.isAccessibilitySize ? 3 : 6))
@@ -151,18 +152,18 @@ struct Composer: View {
                 .disabled(!canDeliver || isSendingRecording)
                 .accessibilityLabel("Send voice message")
         case .idle:
-            if hasText || conversation.mode.isEdit {
+            if hasText || draft.mode.isEdit {
                 Button {
                     Task {
                         await conversation.send()
                         onSend()
                     }
                 } label: {
-                    Glyph(symbol: conversation.mode.isEdit ? "checkmark" : "arrow.up", isProminent: true)
+                    Glyph(symbol: draft.mode.isEdit ? "checkmark" : "arrow.up", isProminent: true)
                 }
                 .buttonStyle(.plain)
                 .disabled(!conversation.canSend || !canDeliver)
-                .accessibilityLabel(conversation.mode.isEdit ? "Save" : "Send")
+                .accessibilityLabel(draft.mode.isEdit ? "Save" : "Send")
             } else if conversation.rules.canSend(ChatRules.voice) {
                 Button(action: record) { Glyph(symbol: "mic") }
                     .buttonStyle(.plain)
@@ -174,7 +175,7 @@ struct Composer: View {
     // MARK: - Reply and edit
 
     @ViewBuilder private var context: some View {
-        switch conversation.mode {
+        switch draft.mode {
         case .new: EmptyView()
         case .reply where conversation.isReplyTargetDeleted: unavailableReply
         case .reply(let message): excerpt(of: message, title: message.isOwn ? "You" : message.senderName, cancel: "Cancel reply")
@@ -186,7 +187,7 @@ struct Composer: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Message unavailable").font(.subheadline.weight(.semibold))
             Text("Keep your text and remove the reply.").font(.footnote).foregroundStyle(Theme.secondary)
-            Button("Remove reply") { conversation.cancelMode() }
+            Button("Remove reply") { draft.cancelMode() }
                 .buttonStyle(.plain)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.action)
@@ -202,7 +203,7 @@ struct Composer: View {
             HStack(spacing: 4) {
                 QuoteView(author: title, excerpt: message.plainText, accent: Theme.action, text: Theme.label, lineLimit: 1)
                 Spacer(minLength: 0)
-                Button { conversation.cancelMode() } label: {
+                Button { draft.cancelMode() } label: {
                     Image(systemName: "xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
@@ -298,7 +299,7 @@ private struct MentionList: View {
     }
 
     private func row(_ person: Member, height: CGFloat) -> some View {
-        Button { conversation.insertMention(person) } label: {
+        Button { conversation.draft.insertMention(person) } label: {
             HStack(spacing: 12) {
                 Avatar(name: person.name, media: person.avatar, tint: conversation.chat.network.color, size: 42)
                 VStack(alignment: .leading, spacing: 1) {

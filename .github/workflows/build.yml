@@ -77,10 +77,11 @@ jobs:
       - run: ci/generate_project.sh
       - name: Build the tests
         run: |
+          # For any simulator, because the one being started may not be listed yet.
           set -o pipefail
           xcodebuild build-for-testing -project Unibox.xcodeproj -scheme Unibox -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
-            ONLY_ACTIVE_ARCH=YES MARKETING_VERSION="$VERSION" | tee build.log | grep -E '(error|warning: unre|\*\*)' || { tail -60 build.log; exit 1; }
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=arm64 MARKETING_VERSION="$VERSION" | tee build.log | grep -E '(error|warning: unre|\*\*)' || { tail -60 build.log; exit 1; }
       - name: Wait for the test server
         run: |
           for _ in $(seq 300); do [ -f "$RUNNER_TEMP/server.ready" ] && exit 0; sleep 1; done

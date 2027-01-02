@@ -40,6 +40,13 @@ final class Router {
         }
     }
 
+    /// Back to the inbox, for example for another account.
+    func reset() {
+        path = []
+        showsSettings = false
+        undo = nil
+    }
+
     func close(_ route: Route) {
         if let index = path.firstIndex(of: route) { path.removeSubrange(index...) }
     }

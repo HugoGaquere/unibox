@@ -30,10 +30,12 @@ To get updates in Feather, add this source:
 No Mac needed: GitHub Actions builds and tests everything. Each pull request runs the app against a
 temporary Matrix server filled with fake chats, takes screenshots, and publishes a test build.
 
+[How the app is built, and where a new feature goes](ARCHITECTURE.md).
+
 | Path | Contents |
 | --- | --- |
-| `App/Model` | Sign-in, session storage and the live chat list, on the Matrix Rust SDK |
-| `App/Views` | SwiftUI screens |
+| `App/Model` | The account, chats, messages, bridges and media, on the Matrix Rust SDK |
+| `App/Views` | SwiftUI screens, by area |
 | `Tests` | Unit tests, and tests against the temporary server |
 | `UITests` | Uses the app like a person would, and takes the screenshots |
 | `ci` | The temporary server and the Feather source |

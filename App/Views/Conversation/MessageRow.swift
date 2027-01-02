@@ -4,15 +4,7 @@ import UIKit
 struct MessageRow: View {
     let row: ConversationRow
     let conversation: Conversation
-    @Binding var messageToDelete: Message?
-    @Binding var openedPhoto: OpenedPhoto?
-    /// A video or file to show in the system viewer.
-    @Binding var openedFile: URL?
-    @Binding var reactionSheet: ReactionSheet?
-    let onReply: (Message) -> Void
-    let onForward: (Message) -> Void
-    /// Opens the chat in the network's own app.
-    let onOpenApp: () -> Void
+    let overlays: ConversationOverlays
     @Environment(\.mediaLoader) private var loader
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isOpening = false
@@ -128,7 +120,7 @@ struct MessageRow: View {
             .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls))
             .accessibilityActions {
                 if conversation.canReply(to: message) {
-                    Button("Reply to \(message.isOwn ? "yourself" : message.senderName.firstWord)") { onReply(message) }
+                    Button("Reply to \(message.isOwn ? "yourself" : message.senderName.firstWord)") { overlays.reply(to: message) }
                 }
             }
     }
@@ -151,7 +143,7 @@ struct MessageRow: View {
             }
         case .image(let media, let aspectRatio, let caption):
             VStack(alignment: .leading, spacing: 5) {
-                Button { openedPhoto = OpenedPhoto(message) } label: {
+                Button { overlays.photo = OpenedPhoto(message) } label: {
                     Theme.incoming
                         .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
                         .overlay { RemoteImage(media: automatic(media), size: 900) { Image(systemName: "photo").foregroundStyle(Theme.secondary) } }
@@ -231,7 +223,7 @@ struct MessageRow: View {
             Text(title).font(.headline).foregroundStyle(Theme.label)
             Text("Pip can't show this message.").font(.subheadline).foregroundStyle(Theme.secondary)
             if conversation.chat.network != .matrix {
-                Button("Open in \(conversation.chat.network.title)", action: onOpenApp)
+                Button("Open in \(conversation.chat.network.title)", action: overlays.openNetworkApp)
                     .buttonStyle(.plain)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Theme.action)
@@ -252,7 +244,7 @@ struct MessageRow: View {
         guard !isOpening, let loader else { return }
         isOpening = true
         Task {
-            do { openedFile = try await loader.download(file) } catch { conversation.errorMessage = friendlyMessage(for: error) }
+            do { overlays.file = try await loader.download(file) } catch { conversation.errorMessage = friendlyMessage(for: error) }
             isOpening = false
         }
     }
@@ -279,7 +271,7 @@ struct MessageRow: View {
         HStack(spacing: 5) {
             ForEach(message.reactions) { reaction in
                 Button {
-                    reactionSheet = .people(message)
+                    overlays.reactions = .people(message)
                 } label: {
                     Text(reaction.count > 1 ? "\(reaction.key) \(reaction.count)" : reaction.key)
                         .font(.footnote)
@@ -321,15 +313,13 @@ struct MessageRow: View {
             state = "Sending…"
         } else if let readAt = message.readAt {
             state = "Read \(readAt.formatted(date: .omitted, time: .shortened))"
-        } else if message.isOwn, message.id == lastRowId, message.content != .deleted {
+        } else if message.isOwn, message.id == conversation.latestRowId, message.content != .deleted {
             // The server accepted it. Bridges don't tell us when the other network delivers it.
             state = "Sent to server \(message.date.formatted(date: .omitted, time: .shortened))"
         }
         let parts = [edited, state].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
-
-    private var lastRowId: String? { conversation.rows.last?.id }
 
     // MARK: - Actions
 
@@ -342,27 +332,27 @@ struct MessageRow: View {
                             Label { Text(emoji) } icon: { Image(uiImage: Self.image(of: emoji)) }
                         }
                     }
-                    Button("More reactions", systemImage: "plus") { reactionSheet = .pick(message) }
+                    Button("More reactions", systemImage: "plus") { overlays.reactions = .pick(message) }
                 }
                 .controlGroupStyle(.palette)
             }
             if conversation.canReply(to: message) {
-                Button("Reply", systemImage: "arrowshape.turn.up.left") { onReply(message) }
+                Button("Reply", systemImage: "arrowshape.turn.up.left") { overlays.reply(to: message) }
             }
             if case .text = message.content {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
             }
             if message.canBeForwarded, !conversation.isRequest {
-                Button("Forward", systemImage: "arrowshape.turn.up.right") { onForward(message) }
+                Button("Forward", systemImage: "arrowshape.turn.up.right") { overlays.forward([message]) }
                 Button("Select messages", systemImage: "checkmark.circle") { conversation.selection = [message.id] }
             }
             if conversation.canEdit(message) {
-                Button("Edit", systemImage: "pencil") { conversation.edit(message) }
+                Button("Edit", systemImage: "pencil") { conversation.draft.edit(message) }
             }
         }
         .tint(Theme.label)
         if conversation.canDelete(message) {
-            Button("Delete", systemImage: "trash", role: .destructive) { messageToDelete = message }
+            Button("Delete", systemImage: "trash", role: .destructive) { overlays.messageToDelete = message }
         }
     }
 
