@@ -11,12 +11,14 @@ struct RequestsScreen: View {
                 Section {
                     ForEach(requests) { chat in NavigationLink(value: Route.chat(chat.id)) { ContactLabel(chat: chat) } }
                 } footer: {
-                    Text("Open a request to review it before accepting.")
+                    Text("Open a request to review it before accepting.").foregroundStyle(Theme.secondary)
                 }
             }
             if !inbox.hiddenRequests.isEmpty {
                 Section {
-                    NavigationLink(value: Route.hiddenRequests) { LabeledContent("Hidden in Pip", value: "\(inbox.hiddenRequests.count)") }
+                    NavigationLink(value: Route.hiddenRequests) {
+                        LabeledContent("Hidden in Pip") { Text("\(inbox.hiddenRequests.count)").foregroundStyle(Theme.secondary) }
+                    }
                 }
             }
         }
@@ -41,7 +43,7 @@ struct HiddenRequestsScreen: View {
                 Button("Move back to requests") { Task { await inbox.setArchived(chat, false) } }
                     .foregroundStyle(Theme.action)
             } footer: {
-                Text("The request is still on \(chat.network.title).")
+                Text("The request is still on \(chat.network.title).").foregroundStyle(Theme.secondary)
             }
         }
         .overlay { if inbox.hiddenRequests.isEmpty { ContentUnavailableView("No hidden requests", systemImage: "person") } }

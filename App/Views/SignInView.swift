@@ -64,7 +64,7 @@ struct SignInView: View {
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(Theme.destructive)
                 } else {
-                    Text("Your password goes to your Matrix server. Pip doesn't save it.")
+                    Text("Your password goes to your Matrix server. Pip doesn't save it.").foregroundStyle(Theme.secondary)
                 }
             }
         }

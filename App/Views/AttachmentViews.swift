@@ -36,6 +36,9 @@ struct AttachmentButton: View {
                 Glyph(symbol: "plus", isBusy: isPreparing)
             }
             .buttonStyle(.plain)
+            // Photos first, even though the menu opens upwards.
+            .menuOrder(.fixed)
+            .tint(Theme.label)
             .disabled(isPreparing)
             .accessibilityLabel("Add photos or files")
             .photosPicker(isPresented: $showsPhotos, selection: $photos, maxSelectionCount: 10, matching: photoFilter)

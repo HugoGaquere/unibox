@@ -109,7 +109,7 @@ struct Composer: View {
             context
             switch recorder.state {
             case .idle:
-                TextField("Message", text: $conversation.draft, axis: .vertical)
+                TextField("Message", text: $conversation.draft, prompt: Text("Message").foregroundStyle(Theme.secondary), axis: .vertical)
                     .textFieldStyle(.plain)
                     // Six lines of very large text would leave no room for the conversation.
                     .lineLimit(1...(typeSize.isAccessibilitySize ? 3 : 6))

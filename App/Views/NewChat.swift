@@ -52,7 +52,7 @@ struct NewChatSheet: View {
             } header: {
                 Text("Choose a network")
             } footer: {
-                Text("Pip sends your search to the bridge for the network you choose.")
+                Text("Pip sends your search to the bridge for the network you choose.").foregroundStyle(Theme.secondary)
             }
             .headerProminence(.increased)
         }
@@ -91,7 +91,7 @@ private struct PersonSearchForm: View {
                     .buttonStyle(.plain)
                     .cardRow()
                 } footer: {
-                    Text("Choose another network or reconnect \(network) to start a chat.")
+                    Text("Choose another network or reconnect \(network) to start a chat.").foregroundStyle(Theme.secondary)
                 }
             } else {
                 input
@@ -134,7 +134,7 @@ private struct PersonSearchForm: View {
         } footer: {
             if search.state == .idle {
                 Text(search.usesPhoneNumber ? "Include the country code. Pip sends this number to your \(network) bridge."
-                                            : "Search by name or username through your \(network) bridge.")
+                                            : "Search by name or username through your \(network) bridge.").foregroundStyle(Theme.secondary)
             }
         }
     }
@@ -169,7 +169,7 @@ private struct PersonSearchForm: View {
                 } header: {
                     Text("On \(network)")
                 } footer: {
-                    Text(people.count == 1 ? "You'll send messages to this \(network) account." : "Choose an account to open a chat.")
+                    Text(people.count == 1 ? "You'll send messages to this \(network) account." : "Choose an account to open a chat.").foregroundStyle(Theme.secondary)
                 }
                 .headerProminence(.increased)
             }
@@ -265,7 +265,7 @@ private struct StartChatScreen: View {
                     startButton(search.existingChat(with: person) == nil ? "Start chat" : "Open existing chat")
                 }
             } footer: {
-                Text("You'll send messages to this \(search.network.title) account.")
+                Text("You'll send messages to this \(search.network.title) account.").foregroundStyle(Theme.secondary)
             }
         }
         .navigationTitle("Start a chat")

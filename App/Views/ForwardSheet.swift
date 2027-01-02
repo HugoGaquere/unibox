@@ -32,7 +32,7 @@ struct ForwardSheet: View {
                 Section {
                     ForEach(chats) { row($0) }
                 } footer: {
-                    if !chats.isEmpty { Text("Only chats that can receive every selected item are available.") }
+                    if !chats.isEmpty { Text("Only chats that can receive every selected item are available.").foregroundStyle(Theme.secondary) }
                 }
             }
             .overlay {
@@ -162,7 +162,7 @@ private struct ForwardReview: View {
             } header: {
                 Text(count(chats.count, "chat"))
             } footer: {
-                if !hasStarted { Text(note) }
+                if !hasStarted { Text(note).foregroundStyle(Theme.secondary) }
             }
             .headerProminence(.increased)
             Section {
@@ -191,7 +191,7 @@ private struct ForwardReview: View {
         let progress = forwarding.progress[chat.id]
         LabeledContent {
             switch progress {
-            case .sent: Text("Sent to server")
+            case .sent: Text("Sent to server").foregroundStyle(Theme.secondary)
             case .failed: Text("Failed to send").foregroundStyle(Theme.destructive)
             case .unconfirmed: Text("Not confirmed").foregroundStyle(Theme.warningText)
             case .sending: ProgressView()

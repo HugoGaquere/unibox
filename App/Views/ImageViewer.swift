@@ -78,7 +78,7 @@ struct ImageViewer: View {
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("Photo from \(photo.title), \(photo.date.formatted(date: .abbreviated, time: .shortened))")
+            .accessibilityLabel("Photo from \(photo.title), \(photo.date.dayAndTime)")
             .accessibilityAddTraits(.isImage)
         } else if hasFailed {
             ContentUnavailableView {
@@ -100,7 +100,7 @@ struct ImageViewer: View {
                 Spacer(minLength: 8)
                 VStack(spacing: 2) {
                     Text(photo.title).font(.headline).lineLimit(1)
-                    Text(photo.date.formatted(.dateTime.day().month().hour().minute())).font(.footnote).opacity(0.8)
+                    Text(photo.date.dayAndTime).font(.footnote).opacity(0.8)
                 }
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.6), radius: 4)

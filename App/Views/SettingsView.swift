@@ -32,11 +32,11 @@ struct SettingsView: View {
                     NavigationLink { WritingScreen() } label: { Label("Writing", systemImage: "pencil") }
                     NavigationLink { VoiceScreen() } label: { Label("Voice and media", systemImage: "waveform") }
                     NavigationLink { AppearanceScreen() } label: {
-                        LabeledContent { Text(appearance.title) } label: { Label("Appearance", systemImage: "moon") }
+                        LabeledContent { Text(appearance.title).foregroundStyle(Theme.secondary) } label: { Label("Appearance", systemImage: "moon") }
                     }
                     NavigationLink { StorageScreen(account: account) } label: {
                         LabeledContent {
-                            if let storage { Text(storage.total.formatted(.byteCount(style: .file))) }
+                            if let storage { Text(storage.total.formatted(.byteCount(style: .file))).foregroundStyle(Theme.secondary) }
                         } label: {
                             Label("Storage", systemImage: "internaldrive")
                         }
@@ -44,7 +44,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Preferences")
                 } footer: {
-                    Text("Favourites, muted chats and the archive are managed in Pip.")
+                    Text("Favourites, muted chats and the archive are managed in Pip.").foregroundStyle(Theme.secondary)
                 }
                 .headerProminence(.increased)
                 Section { SignOutButton() }
@@ -114,8 +114,12 @@ private struct AccountScreen: View {
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
             Section {
-                LabeledContent("Server", value: URL(string: account.stored.homeserverUrl)?.host() ?? account.stored.homeserverUrl)
-                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                LabeledContent("Server") {
+                    Text(URL(string: account.stored.homeserverUrl)?.host() ?? account.stored.homeserverUrl).foregroundStyle(Theme.secondary)
+                }
+                LabeledContent("Version") {
+                    Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "").foregroundStyle(Theme.secondary)
+                }
             }
             Section { SignOutButton() }
         }
@@ -169,7 +173,7 @@ private struct AppearanceScreen: View {
             } header: {
                 Text("Theme")
             } footer: {
-                Text("System follows the appearance of your iPhone.")
+                Text("System follows the appearance of your iPhone.").foregroundStyle(Theme.secondary)
             }
             .headerProminence(.increased)
             Section("Preview") {
@@ -209,7 +213,7 @@ private struct VoiceScreen: View {
                 }
                 .pickerStyle(.navigationLink)
             } footer: {
-                Text("Lift your iPhone to your ear during playback to use the earpiece.")
+                Text("Lift your iPhone to your ear during playback to use the earpiece.").foregroundStyle(Theme.secondary)
             }
         }
         .navigationTitle("Voice and media")
@@ -236,8 +240,8 @@ private struct StorageScreen: View {
                 .listRowBackground(Color.clear)
                 .accessibilityElement(children: .combine)
                 Section {
-                    LabeledContent { Text(size(storage.media)) } label: { Label("Cached media", systemImage: "photo") }
-                    LabeledContent { Text(size(storage.messages)) } label: { Label("Messages and index", systemImage: "internaldrive") }
+                    LabeledContent { Text(size(storage.media)).foregroundStyle(Theme.secondary) } label: { Label("Cached media", systemImage: "photo") }
+                    LabeledContent { Text(size(storage.messages)).foregroundStyle(Theme.secondary) } label: { Label("Messages and index", systemImage: "internaldrive") }
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
@@ -251,7 +255,7 @@ private struct StorageScreen: View {
                         Text("Pip opens your inbox again afterwards.")
                     }
             } footer: {
-                Text("This removes downloaded copies from this iPhone. You'll need a connection to download them again. Your messages and drafts stay here.")
+                Text("This removes downloaded copies from this iPhone. You'll need a connection to download them again. Your messages and drafts stay here.").foregroundStyle(Theme.secondary)
             }
         }
         .navigationTitle("Storage")

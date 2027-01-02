@@ -24,7 +24,7 @@ struct MessageRow: View {
     var body: some View {
         switch row {
         case .day(_, let date):
-            Text(Self.dayText(date))
+            Text(date.dayAndTime)
                 .font(.footnote)
                 .foregroundStyle(Theme.secondary)
                 .frame(maxWidth: .infinity)
@@ -334,30 +334,33 @@ struct MessageRow: View {
     // MARK: - Actions
 
     @ViewBuilder private func actions(_ message: Message) -> some View {
-        if conversation.canReact(to: message) {
-            ControlGroup {
-                ForEach(quickReactions.favourites, id: \.self) { emoji in
-                    Button { Task { await conversation.toggleReaction(emoji, on: message) } } label: {
-                        Label { Text(emoji) } icon: { Image(uiImage: Self.image(of: emoji)) }
+        Group {
+            if conversation.canReact(to: message) {
+                ControlGroup {
+                    ForEach(quickReactions.favourites, id: \.self) { emoji in
+                        Button { Task { await conversation.toggleReaction(emoji, on: message) } } label: {
+                            Label { Text(emoji) } icon: { Image(uiImage: Self.image(of: emoji)) }
+                        }
                     }
+                    Button("More reactions", systemImage: "plus") { reactionSheet = .pick(message) }
                 }
-                Button("More reactions", systemImage: "plus") { reactionSheet = .pick(message) }
+                .controlGroupStyle(.palette)
             }
-            .controlGroupStyle(.palette)
+            if conversation.canReply(to: message) {
+                Button("Reply", systemImage: "arrowshape.turn.up.left") { onReply(message) }
+            }
+            if case .text = message.content {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
+            }
+            if message.canBeForwarded, !conversation.isRequest {
+                Button("Forward", systemImage: "arrowshape.turn.up.right") { onForward(message) }
+                Button("Select messages", systemImage: "checkmark.circle") { conversation.selection = [message.id] }
+            }
+            if conversation.canEdit(message) {
+                Button("Edit", systemImage: "pencil") { conversation.edit(message) }
+            }
         }
-        if conversation.canReply(to: message) {
-            Button("Reply", systemImage: "arrowshape.turn.up.left") { onReply(message) }
-        }
-        if case .text = message.content {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
-        }
-        if message.canBeForwarded, !conversation.isRequest {
-            Button("Forward", systemImage: "arrowshape.turn.up.right") { onForward(message) }
-            Button("Select messages", systemImage: "checkmark.circle") { conversation.selection = [message.id] }
-        }
-        if conversation.canEdit(message) {
-            Button("Edit", systemImage: "pencil") { conversation.edit(message) }
-        }
+        .tint(Theme.label)
         if conversation.canDelete(message) {
             Button("Delete", systemImage: "trash", role: .destructive) { messageToDelete = message }
         }
@@ -380,15 +383,6 @@ struct MessageRow: View {
         parts.append(message.content == .deleted ? "Message deleted" : message.plainText)
         parts.append(message.date.formatted(date: .omitted, time: .shortened))
         return parts.joined(separator: ", ")
-    }
-
-    private static func dayText(_ date: Date) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if Calendar.current.isDateInToday(date) { return "Today, \(time)" }
-        if Calendar.current.isDateInYesterday(date) { return "Yesterday, \(time)" }
-        let isThisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-        let day = date.formatted(isThisYear ? .dateTime.weekday(.wide).day().month(.wide) : .dateTime.day().month(.wide).year())
-        return "\(day), \(time)"
     }
 }
 

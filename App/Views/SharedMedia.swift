@@ -27,13 +27,13 @@ struct SharedMediaScreen: View {
                 SharedMessages(inbox: inbox, chat: chat, kind: kind).id(kind)
             }
         }
-        .modifier(EdgeBar(edge: .top, background: Theme.canvas) {
+        .modifier(EdgeBar(edge: .top, background: Color(.systemGroupedBackground)) {
             Picker("Kind", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
         })
-        .background(Theme.canvas)
+        .background(Color(.systemGroupedBackground))
         .navigationTitle("Shared media")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -78,7 +78,11 @@ private struct SharedMessages: View {
                         }
                         .clipShape(.rect(cornerRadius: 20))
                     } else {
-                        ForEach(group.messages) { message in row(message).contextMenu { showInChat(message) } }
+                        LazyVStack(spacing: 0) {
+                            ForEach(group.messages) { message in row(message).contextMenu { showInChat(message) } }
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26))
                     }
                 }
                 if let source, !source.hasAllHistory, !hasFailed {

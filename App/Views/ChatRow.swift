@@ -37,13 +37,16 @@ struct ChatRow: View {
             muteButton.tint(.gray)
         }
         .contextMenu {
-            readButton
-            Button(chat.isFavourite ? "Remove from favourites" : "Favourite",
-                   systemImage: chat.isFavourite ? "star.slash" : "star") {
-                Task { await inbox.setFavourite(chat, !chat.isFavourite) }
+            Group {
+                readButton
+                Button(chat.isFavourite ? "Remove from favourites" : "Favourite",
+                       systemImage: chat.isFavourite ? "star.slash" : "star") {
+                    Task { await inbox.setFavourite(chat, !chat.isFavourite) }
+                }
+                muteButton
+                archiveButton
             }
-            muteButton
-            archiveButton
+            .tint(Theme.label)
         }
     }
 

@@ -146,7 +146,7 @@ private struct QuickReactionsScreen: View {
             } header: {
                 Text("Favourites")
             } footer: {
-                Text("Drag to reorder. Tap a reaction to replace it.")
+                Text("Drag to reorder. Tap a reaction to replace it.").foregroundStyle(Theme.secondary)
             }
             .headerProminence(.increased)
             Section("Choose a reaction") {

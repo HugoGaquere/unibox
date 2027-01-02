@@ -30,6 +30,18 @@ private extension UIColor {
     }
 }
 
+extension Date {
+    /// "Today, 9:41", "Yesterday, 9:41" or "Friday 2 January, 9:41".
+    var dayAndTime: String {
+        let time = formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(self) { return "Today, \(time)" }
+        if Calendar.current.isDateInYesterday(self) { return "Yesterday, \(time)" }
+        let isThisYear = Calendar.current.isDate(self, equalTo: .now, toGranularity: .year)
+        let day = formatted(isThisYear ? .dateTime.weekday(.wide).day().month(.wide) : .dateTime.day().month(.wide).year())
+        return "\(day), \(time)"
+    }
+}
+
 extension Network {
     var color: Color {
         switch self {

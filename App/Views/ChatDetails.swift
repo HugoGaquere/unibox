@@ -42,13 +42,13 @@ struct ChatDetailsScreen: View {
                 Text("Couldn't save favourite. Try again.").font(.subheadline).foregroundStyle(Theme.destructive)
             }
             NavigationLink(value: Route.mute(chatId: chat.id)) {
-                LabeledContent { Text(chat.isMuted ? "Until turned off" : "Off") } label: { Label("Mute", systemImage: "bell.slash") }
+                LabeledContent { Text(chat.isMuted ? "Until turned off" : "Off").foregroundStyle(Theme.secondary) } label: { Label("Mute", systemImage: "bell.slash") }
             }
             if !inbox.bridges.requests.contains(chat.id) {
                 NavigationLink(value: Route.sharedMedia(chatId: chat.id)) { Label("Shared media", systemImage: "photo") }
             }
         } footer: {
-            if chat.network != .matrix { Text("Favourites, mute and archive apply in Pip only.") }
+            if chat.network != .matrix { Text("Favourites, mute and archive apply in Pip only.").foregroundStyle(Theme.secondary) }
         }
     }
 
@@ -86,12 +86,12 @@ struct ChatDetailsScreen: View {
     private func network(_ chat: Chat) -> some View {
         Section {
             NavigationLink(value: Route.network(chat.network)) {
-                LabeledContent { Text(chat.network.title) } label: { Label("Network", systemImage: "link") }
+                LabeledContent { Text(chat.network.title).foregroundStyle(Theme.secondary) } label: { Label("Network", systemImage: "link") }
             }
             Button("Open in \(chat.network.title)") { router.openApp(of: chat.network, contactId: chat.contactId) }
                 .foregroundStyle(Theme.action)
         } footer: {
-            Text("The bridge on your Matrix server decrypts messages to relay them to \(chat.network.title).")
+            Text("The bridge on your Matrix server decrypts messages to relay them to \(chat.network.title).").foregroundStyle(Theme.secondary)
         }
     }
 
@@ -282,7 +282,7 @@ struct MuteScreen: View {
                         Text("Couldn't save changes. Try again.").font(.subheadline).foregroundStyle(Theme.destructive)
                     }
                 } footer: {
-                    Text("Muted chats stay in Recent with a grey dot for unread messages.")
+                    Text("Muted chats stay in Recent with a grey dot for unread messages.").foregroundStyle(Theme.secondary)
                 }
             }
         }
