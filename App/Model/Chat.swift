@@ -1,0 +1,143 @@
+import Foundation
+import MatrixRustSDK
+
+/// What the inbox shows for one chat.
+struct Chat: Identifiable, Hashable {
+    let id: String
+    var name: String
+    var network: Network
+    var preview: String
+    var date: Date?
+    var isLatestOwn = false
+    var unreadCount: Int
+    var isMarkedUnread = false
+    var isFavourite = false
+    var isArchived = false
+    var isMuted = false
+    var isInvite = false
+    /// A conversation with a bridge's own bot, used to manage that bridge.
+    var isBridgeChat = false
+    var isDirect = true
+    var memberCount = 2
+    var avatar: Media?
+    /// Unsent text, shown instead of the latest message.
+    var draft: String?
+
+    var isUnread: Bool { unreadCount > 0 || isMarkedUnread }
+
+    /// "WhatsApp", or "WhatsApp · 6 people" for a group.
+    var subtitle: String { isDirect ? network.title : "\(network.title) · \(memberCount) people" }
+}
+
+/// The inbox list: chats that need an answer first, then everything else. Each chat appears once.
+struct InboxSections: Equatable {
+    enum Folder { case inbox, favourites, archived }
+
+    var unread: [Chat] = []
+    var recent: [Chat] = []
+
+    var isEmpty: Bool { unread.isEmpty && recent.isEmpty }
+
+    init(chats: [Chat], folder: Folder = .inbox, network: Network? = nil) {
+        for chat in chats where !chat.isInvite && !chat.isBridgeChat {
+            guard network == nil || chat.network == network else { continue }
+            switch folder {
+            case .inbox: if chat.isArchived { continue }
+            case .favourites: if chat.isArchived || !chat.isFavourite { continue }
+            case .archived: if !chat.isArchived { continue }
+            }
+            // Muted chats never ask for attention, so they stay in Recent.
+            if chat.isUnread && !chat.isMuted { unread.append(chat) } else { recent.append(chat) }
+        }
+    }
+}
+
+extension Chat {
+    init(room: Room, notifications: NotificationSettings) async {
+        let info = try? await room.roomInfo()
+        let latest = await room.latestEvent()
+
+        var people = info?.serviceMembers ?? []
+        people += info?.heroes.map(\.userId) ?? []
+        if let inviter = info?.inviter?.userId { people.append(inviter) }
+
+        id = room.id()
+        name = info?.displayName ?? room.displayName() ?? "Unnamed chat"
+        network = Network.detect(userIds: people)
+        unreadCount = Int(max(info?.numUnreadMessages ?? 0, info?.notificationCount ?? 0))
+        isMarkedUnread = info?.isMarkedUnread ?? false
+        isFavourite = info?.isFavourite ?? false
+        isArchived = info?.isLowPriority ?? false
+        // The mode in `info` lags behind until something else happens in the chat.
+        isMuted = (try? await notifications.getUserDefinedRoomNotificationMode(roomId: room.id())) == .mute
+        isInvite = info?.membership == .invited
+        let others = info?.heroes.map(\.userId) ?? []
+        isBridgeChat = !others.isEmpty && others.allSatisfy(Network.isBridgeBot) && info?.serviceMembers.isEmpty != false
+        // Every bridged chat includes the bridge's bot, which the SDK only counts once it has loaded the members.
+        let bots = max(Int(info?.activeServiceMembersCount ?? 0), network != .matrix && !isBridgeChat ? 1 : 0)
+        memberCount = max(0, Int(info?.activeMembersCount ?? 0) - bots)
+        isDirect = memberCount <= 2
+        // A bridged one-to-one chat often has no picture of its own, so fall back to the contact's.
+        let avatarUrl = info?.avatarUrl ?? (isDirect ? info?.heroes.first?.avatarUrl : nil)
+        avatar = avatarUrl.map(Media.init(avatarUrl:))
+
+        draft = (try? await room.loadComposerDraft(threadRoot: nil))?.plainText
+
+        isLatestOwn = false
+        switch latest {
+        case .remote(let timestamp, _, let isOwn, _, let content):
+            isLatestOwn = isOwn
+            preview = (isOwn ? "You: " : "") + content.previewText
+            date = Date(matrixTimestamp: timestamp)
+        case .local(let timestamp, _, _, let content, _):
+            isLatestOwn = true
+            preview = "You: " + content.previewText
+            date = Date(matrixTimestamp: timestamp)
+        case .remoteInvite:
+            preview = "New chat"
+            date = nil
+        case .none:
+            preview = info?.membership == .invited ? "New chat" : ""
+            date = nil
+        }
+    }
+}
+
+extension Date {
+    init(matrixTimestamp milliseconds: UInt64) {
+        self.init(timeIntervalSince1970: TimeInterval(milliseconds) / 1000)
+    }
+}
+
+extension TimelineItemContent {
+    var previewText: String {
+        switch self {
+        case .msgLike(let content): content.kind.previewText
+        case .callInvite, .rtcNotification: "Call"
+        case .roomMembership, .profileChange, .state: "Chat updated"
+        default: "Unsupported message"
+        }
+    }
+}
+
+extension MsgLikeKind {
+    var previewText: String {
+        switch self {
+        case .message(let message):
+            switch message.msgType {
+            case .image: "Photo"
+            case .video: "Video"
+            case .audio(let audio): audio.voice == nil ? "Audio" : "Voice message"
+            case .file: "File"
+            case .location: "Location"
+            default: message.body
+            }
+        case .sticker: "Sticker"
+        case .poll(let question, _, _, _, _, _, _): "Poll: \(question)"
+        case .redacted: "Message deleted"
+        case .unableToDecrypt: "Encrypted message"
+        case .liveLocation: "Live location"
+        default: "Unsupported message"
+        }
+    }
+}

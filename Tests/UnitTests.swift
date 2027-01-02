@@ -1,0 +1,248 @@
+import AVFoundation
+import XCTest
+@testable import Unibox
+
+final class UnitTests: XCTestCase {
+    func testDetectsNetworkFromBridgedContactsAndBots() {
+        XCTAssertEqual(Network.detect(userIds: ["@me:example.org", "@whatsapp_123:example.org"]), .whatsapp)
+        XCTAssertEqual(Network.detect(userIds: ["@instagrambot:example.org"]), .instagram)
+        XCTAssertEqual(Network.detect(userIds: ["@messenger_42:example.org"]), .messenger)
+        XCTAssertTrue(Network.isBridgeBot("@whatsappbot:example.org"))
+        XCTAssertFalse(Network.isBridgeBot("@whatsapp_123:example.org"))
+    }
+
+    func testOrdinaryUsersAreNotMistakenForBridges() {
+        XCTAssertEqual(Network.detect(userIds: []), .matrix)
+        XCTAssertEqual(Network.detect(userIds: ["@signalman:example.org", "@bob:whatsapp_.org"]), .matrix)
+    }
+
+    func testListChanges() {
+        var list = [1, 2, 3]
+        let steps: [(ListChange<Int>, [Int])] = [
+            (.append([4, 5]), [1, 2, 3, 4, 5]),
+            (.pushFront(0), [0, 1, 2, 3, 4, 5]),
+            (.set(1, 9), [0, 9, 2, 3, 4, 5]),
+            (.remove(0), [9, 2, 3, 4, 5]),
+            (.insert(5, 6), [9, 2, 3, 4, 5, 6]),
+            (.truncate(3), [9, 2, 3]),
+            (.popFront, [2, 3]),
+            (.popBack, [2]),
+            (.pushBack(7), [2, 7]),
+            (.remove(5), [2, 7]),
+            (.reset([8]), [8]),
+            (.clear, []),
+            (.popFront, []),
+        ]
+        for (change, expected) in steps {
+            list.apply(change)
+            XCTAssertEqual(list, expected)
+        }
+    }
+
+    // MARK: - Inbox
+
+    private func chat(_ id: String, _ network: Network = .whatsapp, unread: Int = 0) -> Chat {
+        Chat(id: id, name: id, network: network, preview: "", date: nil, unreadCount: unread)
+    }
+
+    func testInboxShowsEachChatOnceWithUnreadFirst() {
+        var muted = chat("muted", unread: 5); muted.isMuted = true
+        var reminder = chat("reminder"); reminder.isMarkedUnread = true
+        var archived = chat("archived", unread: 1); archived.isArchived = true
+        var invite = chat("invite", unread: 1); invite.isInvite = true
+        var bot = chat("bot", unread: 1); bot.isBridgeChat = true
+        var star = chat("star", .instagram); star.isFavourite = true
+        let chats = [chat("read"), muted, chat("new", unread: 2), reminder, archived, invite, bot, star]
+
+        let inbox = InboxSections(chats: chats)
+        XCTAssertEqual(inbox.unread.map(\.id), ["new", "reminder"])
+        XCTAssertEqual(inbox.recent.map(\.id), ["read", "muted", "star"])
+        XCTAssertEqual(InboxSections(chats: chats, network: .instagram).recent.map(\.id), ["star"])
+        XCTAssertEqual(InboxSections(chats: chats, folder: .favourites).recent.map(\.id), ["star"])
+        XCTAssertEqual(InboxSections(chats: chats, folder: .archived).unread.map(\.id), ["archived"])
+    }
+
+    // MARK: - What each network allows
+
+    func testRulesFollowWhatTheBridgeAnnounces() throws {
+        let json = #"{"reply":2,"reaction":1,"edit":2,"edit_max_age":900,"delete":-1,"max_text_length":1000,"file":{"m.image":{}}}"#
+        let features = try JSONDecoder().decode(RoomFeatures.self, from: Data(json.utf8))
+        let rules = ChatRules(isBridged: true, features: features)
+        let now = Date.now
+        XCTAssertTrue(rules.canReply)
+        XCTAssertTrue(rules.canReact)
+        XCTAssertTrue(rules.canEdit(sentAt: now.addingTimeInterval(-60), now: now))
+        XCTAssertFalse(rules.canEdit(sentAt: now.addingTimeInterval(-901), now: now))
+        XCTAssertFalse(rules.canDelete(sentAt: now, now: now))
+        XCTAssertEqual(rules.maxTextLength, 1000)
+    }
+
+    func testRulesForFiles() throws {
+        let json = #"{"file":{"m.image":{"caption":-1,"max_size":100,"mime_types":{"image/jpeg":2,"image/gif":0}},"m.file":{"mime_types":{"*/*":1}},"org.matrix.msc3245.voice":{"mime_types":{"audio/mp4":2,"audio/ogg":1}}}}"#
+        let features = try JSONDecoder().decode(RoomFeatures.self, from: Data(json.utf8))
+        var rules = ChatRules(isBridged: true, features: features)
+        func problem(_ type: String, _ mimeType: String, _ size: Int) -> String? {
+            rules.problem(messageType: type, mimeType: mimeType, size: size, network: .instagram)
+        }
+        XCTAssertNil(problem("m.image", "image/jpeg", 100))
+        XCTAssertNotNil(problem("m.image", "image/jpeg", 101))
+        XCTAssertNotNil(problem("m.image", "image/gif", 1))
+        XCTAssertNotNil(problem("m.video", "video/mp4", 1))
+        XCTAssertNil(problem("m.file", "application/zip", 1))
+        XCTAssertFalse(rules.canCaption("m.image"))
+        XCTAssertFalse(rules.canSend("m.video"))
+        XCTAssertEqual(rules.voiceFormat, .m4a)
+        rules.features = nil
+        XCTAssertFalse(rules.canSend("m.image") || rules.canSend(ChatRules.voice))
+        rules.isBridged = false
+        XCTAssertTrue(rules.canSend("m.image") && rules.canCaption("m.image"))
+        XCTAssertNil(problem("m.image", "image/gif", 1000))
+    }
+
+    // MARK: - Voice messages and attachments
+
+    private func temporaryFile(_ name: String) -> URL { URL.temporaryDirectory.appending(path: "\(UUID().uuidString)-\(name)") }
+
+    func testWhatsAppVoiceMessagesPlay() throws {
+        let ogg = try Data(contentsOf: XCTUnwrap(Bundle(for: UnitTests.self).url(forResource: "voice", withExtension: "ogg")))
+        let stream = try OggOpus.parse(ogg)
+        XCTAssertEqual(stream.channels, 1)
+        XCTAssertEqual(stream.packets.count, 201)
+        XCTAssertEqual(try OggOpus.parse(OggOpus.write(stream)), stream)
+
+        let caf = temporaryFile("voice.caf")
+        try OggOpus.cafFile(fromOgg: ogg, to: caf)
+        let player = try AVAudioPlayer(contentsOf: caf)
+        XCTAssertTrue(player.prepareToPlay())
+        XCTAssertEqual(player.duration, 4, accuracy: 0.1)
+
+        XCTAssertNoThrow(try OggOpus.parse(ogg.prefix(ogg.count / 2)))
+        XCTAssertThrowsError(try OggOpus.parse(Data("not a voice message, but long enough".utf8)))
+    }
+
+    func testRecordingsBecomeOggOpus() throws {
+        let caf = temporaryFile("recording.caf")
+        try writeTone(to: caf, settings: VoiceRecorder.settings(.oggOpus))
+        let stream = try OggOpus.parse(OggOpus.ogg(fromCAF: caf))
+        XCTAssertEqual(stream.channels, 1)
+        let samples = stream.packets.reduce(0) { $0 + OggOpus.frames(in: $1) }
+        XCTAssertEqual(Double(samples) / 48000, 2, accuracy: 0.1)
+    }
+
+    /// Two seconds of sound, through the same encoder as the microphone.
+    private func writeTone(to url: URL, settings: [String: Any]) throws {
+        let file = try AVAudioFile(forWriting: url, settings: settings)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 96000))
+        buffer.frameLength = 96000
+        let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+        for index in 0..<96000 { samples[index] = sin(Float(index) * 0.05) * 0.5 }
+        try file.write(from: buffer)
+    }
+
+    func testPhotosAreMadeSmallerAndVideosBecomeMP4() async throws {
+        let options = UIGraphicsImageRendererFormat()
+        options.scale = 1
+        let large = UIGraphicsImageRenderer(size: CGSize(width: 4000, height: 3000), format: options).pngData {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        }
+        let photo = try Attachment.image(large)
+        XCTAssertEqual(photo.pixelSize, CGSize(width: 2560, height: 1920))
+        XCTAssertEqual(photo.mimeType, "image/jpeg")
+        XCTAssertEqual(try Data(contentsOf: photo.url).count, photo.size)
+
+        let source = try XCTUnwrap(Bundle(for: UnitTests.self).url(forResource: "video", withExtension: "mp4"))
+        let video = try await Attachment.video(source)
+        XCTAssertEqual(video.pixelSize.width / video.pixelSize.height, 640.0 / 360, accuracy: 0.02)
+        XCTAssertEqual(try XCTUnwrap(video.duration), 3, accuracy: 0.2)
+        XCTAssertNotNil(video.preview)
+        XCTAssertGreaterThan(video.size, 0)
+    }
+
+    /// Each bridge files its announcement under its own name.
+    func testFeaturesAreFoundWhateverTheBridgeIsCalled() throws {
+        let json = #"""
+            {"pos": "1/s2", "lists": {}, "rooms": {
+              "!a:x": {"required_state": [{"type": "com.beeper.room_features", "state_key": "x/whatsapp", "content": {"reply": 2}}]},
+              "!b:x": {"required_state": [{"type": "com.beeper.room_features", "state_key": "x/meta", "content": {"reply": "odd"}},
+                                          {"type": "m.room.name", "state_key": "", "content": {}}]},
+              "!c:x": {"bump_stamp": 4}}}
+            """#
+        let changes = try JSONDecoder().decode(BridgeInfo.Changes.self, from: Data(json.utf8))
+        XCTAssertEqual(changes.pos, "1/s2")
+        XCTAssertEqual(changes.rooms?["!a:x"]?.requiredState?.first?.features?.reply, 2)
+        XCTAssertEqual(changes.rooms?["!b:x"]?.requiredState?.compactMap(\.features).count, 0)
+    }
+
+    func testUnknownBridgesGetPlainTextAndMatrixGetsEverything() {
+        let unknown = ChatRules(isBridged: true, features: nil)
+        XCTAssertFalse(unknown.canReply || unknown.canReact || unknown.canEdit(sentAt: .now) || unknown.canDelete(sentAt: .now))
+        let matrix = ChatRules(isBridged: false, features: nil)
+        XCTAssertTrue(matrix.canReply && matrix.canReact && matrix.canEdit(sentAt: .distantPast) && matrix.canDelete(sentAt: .distantPast))
+    }
+
+    // MARK: - Network health and search
+
+    func testBridgeReports() {
+        func kind(_ text: String) -> NetworkProblem.Kind?? { NetworkProblem.parse(text, date: .now).map { $0?.kind } }
+        XCTAssertEqual(kind("State update for +123: `BAD_CREDENTIALS` (`wa-logged-out`): Signed out"), .some(.signedOut))
+        XCTAssertEqual(kind("State update for demo: TRANSIENT_DISCONNECT not resolved after waiting 3 minutes"), .some(.interrupted))
+        XCTAssertEqual(kind("State update for a: b: `UNKNOWN_ERROR`"), .some(.unknown))
+        XCTAssertEqual(kind("State update for demo: `CONNECTED`"), .some(nil))
+        XCTAssertEqual(kind("You're logged in"), nil)
+        XCTAssertEqual(kind("He said: State update for demo: `BAD_CREDENTIALS`"), nil)
+    }
+
+    func testSearchNeedsEveryWordAndIgnoresPunctuation() {
+        XCTAssertEqual(MessageSearch.query("Number 17"), "+body:[number TO number\u{2FA1D}] +body:[17 TO 17\u{2FA1D}]")
+        XCTAssertEqual(MessageSearch.words(in: " Don't: \"Café\" a/b 👍 "), ["don", "t", "café", "a", "b"])
+        XCTAssertEqual(MessageSearch.query("?!"), "")
+    }
+
+    func testSearchHighlights() {
+        let text = highlighted("Café, cafe", "cafe")
+        XCTAssertEqual(text.runs.filter { $0.backgroundColor != nil }.map { String(text[$0.range].characters) }, ["Café", "cafe"])
+        XCTAssertEqual(excerpt("short hiking club", around: "club"), "short hiking club")
+        XCTAssertEqual(highlighted("Near the lake", "lak near").runs.filter { $0.backgroundColor != nil }.count, 2)
+        let long = String(repeating: "word ", count: 40) + "needle at the end"
+        XCTAssertTrue(excerpt(long, around: "needle").hasPrefix("…"))
+        XCTAssertTrue(excerpt(long, around: "needle").hasSuffix("needle at the end"))
+    }
+
+    // MARK: - Conversation rows
+
+    private func message(_ id: String, from sender: String, at seconds: TimeInterval, isOwn: Bool = false) -> ConversationRow.Item {
+        .message(Message(id: id, reference: .eventId(eventId: id), senderId: sender, senderName: sender, isOwn: isOwn,
+                         date: Date(timeIntervalSince1970: seconds), content: .text(AttributedString(id)), plainText: id))
+    }
+
+    func testRowsGroupMessagesAndCountNewOnes() {
+        let rows = ConversationRow.rows(from: [
+            .day(id: "empty day", date: .now), .hidden,
+            .day(id: "day", date: .now),
+            message("1", from: "a", at: 0), .hidden, message("2", from: "a", at: 10),
+            message("3", from: "a", at: 1000),
+            .unread(id: "marker"),
+            message("4", from: "a", at: 1001), message("5", from: "me", at: 1002, isOwn: true),
+        ])
+        XCTAssertEqual(rows.map(\.id), ["day", "1", "2", "3", "marker", "4", "5"])
+        let runs = rows.compactMap { row -> String? in
+            guard case .message(_, let starts, let ends) = row else { return nil }
+            return (starts ? "s" : "-") + (ends ? "e" : "-")
+        }
+        XCTAssertEqual(runs, ["s-", "-e", "se", "se", "se"])
+        XCTAssertEqual(rows[4], .unread(id: "marker", count: 1))
+    }
+
+    func testNothingNewMeansNoDivider() {
+        let rows = ConversationRow.rows(from: [message("1", from: "a", at: 0), .unread(id: "marker"),
+                                               message("2", from: "me", at: 1, isOwn: true)])
+        XCTAssertEqual(rows.map(\.id), ["1", "2"])
+    }
+
+    func testLinksAreTappable() {
+        let text = Message.linked("See https://example.org/a and 👍 more")
+        XCTAssertEqual(text.runs.compactMap(\.link), [URL(string: "https://example.org/a")!])
+        XCTAssertEqual(String(text.characters), "See https://example.org/a and 👍 more")
+    }
+}

@@ -1,0 +1,231 @@
+import Foundation
+import MatrixRustSDK
+
+/// One message as the conversation shows it.
+struct Message: Identifiable, Equatable {
+    enum Content: Equatable {
+        case text(AttributedString)
+        case image(Media, aspectRatio: Double, caption: String?)
+        case video(RemoteFile, thumbnail: Media?, aspectRatio: Double, duration: TimeInterval?, caption: String?)
+        /// `waveform` holds values from 0 to 1, and may be empty.
+        case voice(RemoteFile, duration: TimeInterval, waveform: [Float])
+        case file(RemoteFile, size: Int?, caption: String?)
+        /// Something the app can name but not open yet.
+        case attachment(symbol: String, title: String)
+        /// Posted by a bridge, for example when it couldn't pass a message on.
+        case bridgeNotice(String)
+        case deleted
+    }
+
+    enum SendState: Equatable { case received, sending, sent, failed }
+
+    struct Quote: Equatable {
+        var eventId: String
+        var author: String?
+        var excerpt: String?
+    }
+
+    struct Reaction: Equatable, Identifiable {
+        var key: String
+        var count: Int
+        var isMine: Bool
+        var id: String { key }
+    }
+
+    let id: String
+    var reference: EventOrTransactionId
+    var senderId: String
+    var senderName: String
+    var senderAvatar: Media?
+    var isOwn: Bool
+    var date: Date
+    var content: Content
+    var plainText: String
+    var quote: Quote?
+    var reactions: [Reaction] = []
+    var isEdited = false
+    var sendState: SendState = .received
+    var readAt: Date?
+    var isEditable = false
+    var canBeRepliedTo = false
+
+    var eventId: String? {
+        if case .eventId(let id) = reference { id } else { nil }
+    }
+}
+
+extension Message {
+    /// Returns nil for events a messaging app doesn't show, such as membership changes.
+    init?(_ event: EventTimelineItem, id: String, ownUserId: String) {
+        guard case .msgLike(let messageLike) = event.content else { return nil }
+        self.id = id
+        reference = event.eventOrTransactionId
+        senderId = event.sender
+        let profile = event.senderProfile.nameAndAvatar
+        senderName = profile.name ?? event.sender
+        senderAvatar = profile.avatar
+        isOwn = event.isOwn
+        date = Date(matrixTimestamp: event.timestamp)
+        isEditable = event.isEditable
+        canBeRepliedTo = event.canBeRepliedTo
+        plainText = messageLike.kind.previewText
+
+        switch messageLike.kind {
+        case .message(let message):
+            isEdited = message.isEdited
+            switch message.msgType {
+            case .image(let image):
+                let media = Media(image.source)
+                var ratio = 4.0 / 3
+                if let width = image.info?.width, let height = image.info?.height, width > 0, height > 0 {
+                    ratio = Double(width) / Double(height)
+                }
+                content = .image(media, aspectRatio: ratio, caption: image.caption)
+                plainText = image.caption ?? "Photo"
+            case .video(let video):
+                var ratio = 16.0 / 9
+                if let width = video.info?.width, let height = video.info?.height, width > 0, height > 0 {
+                    ratio = Double(width) / Double(height)
+                }
+                content = .video(RemoteFile(media: Media(video.source), name: video.filename, mimeType: video.info?.mimetype ?? "video/mp4"),
+                                 thumbnail: video.info?.thumbnailSource.map(Media.init), aspectRatio: ratio,
+                                 duration: video.info?.duration, caption: video.caption)
+                plainText = video.caption ?? "Video"
+            case .audio(let audio):
+                let file = RemoteFile(media: Media(audio.source), name: audio.filename, mimeType: audio.info?.mimetype ?? "audio/ogg")
+                if audio.voice != nil {
+                    content = .voice(file, duration: audio.audio?.duration ?? audio.info?.duration ?? 0,
+                                     waveform: audio.audio?.waveform.map { min(Float($0) / 1024, 1) } ?? [])
+                } else {
+                    content = .file(file, size: audio.info?.size.map { Int($0) }, caption: audio.caption)
+                }
+            case .file(let file):
+                content = .file(RemoteFile(media: Media(file.source), name: file.filename,
+                                           mimeType: file.info?.mimetype ?? "application/octet-stream"),
+                                size: file.info?.size.map { Int($0) }, caption: file.caption)
+            case .location:
+                content = .attachment(symbol: "mappin.and.ellipse", title: "Location")
+            case .notice where Network.isBridgeBot(event.sender):
+                content = .bridgeNotice(message.body)
+            default:
+                content = .text(Self.linked(message.body))
+            }
+        case .sticker(_, let info, let source):
+            content = .image(Media(source), aspectRatio: Double(info.width ?? 1) / Double(max(info.height ?? 1, 1)), caption: nil)
+        case .redacted:
+            content = .deleted
+        case .unableToDecrypt:
+            content = .attachment(symbol: "lock", title: "Waiting for this message")
+        default:
+            content = .attachment(symbol: "questionmark.circle", title: plainText)
+        }
+
+        if let reply = messageLike.inReplyTo {
+            quote = Quote(eventId: reply.eventId())
+            if case .ready(let content, let sender, let profile, _, _) = reply.event() {
+                quote?.author = sender == ownUserId ? "You" : profile.nameAndAvatar.name ?? sender
+                quote?.excerpt = content.previewText
+            }
+        }
+
+        reactions = event.reactions.map { reaction in
+            Reaction(key: reaction.key, count: reaction.senders.count,
+                     isMine: reaction.senders.contains { $0.senderId == ownUserId })
+        }
+
+        if event.isOwn {
+            switch event.localSendState {
+            case .notSentYet: sendState = .sending
+            case .sendingFailed(_, let isRecoverable): sendState = isRecoverable ? .sending : .failed
+            case .sent, .none: sendState = .sent
+            }
+            readAt = event.readReceipts
+                .filter { $0.key != ownUserId && !Network.isBridgeBot($0.key) }
+                .compactMap(\.value.timestamp).max().map(Date.init(matrixTimestamp:))
+        }
+    }
+
+    private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    static func linked(_ text: String) -> AttributedString {
+        var result = AttributedString(text)
+        let matches = linkDetector?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+        for match in matches {
+            guard let url = match.url, let range = Range(match.range, in: text),
+                  let start = AttributedString.Index(range.lowerBound, within: result),
+                  let end = AttributedString.Index(range.upperBound, within: result) else { continue }
+            result[start..<end].link = url
+            result[start..<end].underlineStyle = .single
+        }
+        return result
+    }
+}
+
+extension ProfileDetails {
+    var nameAndAvatar: (name: String?, avatar: Media?) {
+        if case .ready(let name, _, let avatarUrl, _, _) = self {
+            (name, avatarUrl.map(Media.init(avatarUrl:)))
+        } else {
+            (nil, nil)
+        }
+    }
+}
+
+extension TimeInterval {
+    /// "0:18"
+    var clock: String { Duration.seconds(self).formatted(.time(pattern: .minuteSecond)) }
+}
+
+/// One row of a conversation, oldest first.
+enum ConversationRow: Identifiable, Equatable {
+    case day(id: String, date: Date)
+    case unread(id: String, count: Int)
+    /// `startsRun` and `endsRun` group neighbouring messages from the same person.
+    case message(Message, startsRun: Bool, endsRun: Bool)
+
+    var id: String {
+        switch self {
+        case .day(let id, _), .unread(let id, _): id
+        case .message(let message, _, _): message.id
+        }
+    }
+
+    var message: Message? { if case .message(let message, _, _) = self { message } else { nil } }
+
+    enum Item: Equatable {
+        case day(id: String, date: Date)
+        case unread(id: String)
+        case message(Message)
+        case hidden
+    }
+
+    static func rows(from items: [Item]) -> [ConversationRow] {
+        let visible = items.filter { $0 != .hidden }
+        return visible.enumerated().compactMap { index, item in
+            switch item {
+            case .hidden: return nil
+            case .day(let id, let date):
+                // A day whose events are all hidden needs no heading.
+                guard let next = visible[safe: index + 1] else { return nil }
+                if case .day = next { return nil }
+                return .day(id: id, date: date)
+            case .unread(let id):
+                let count = visible[(index + 1)...].count { if case .message(let message) = $0 { !message.isOwn } else { false } }
+                return count > 0 ? .unread(id: id, count: count) : nil
+            case .message(let message):
+                return .message(message,
+                                startsRun: !continues(from: visible[safe: index - 1], to: item),
+                                endsRun: !continues(from: item, to: visible[safe: index + 1]))
+            }
+        }
+    }
+
+    private static func continues(from first: Item?, to second: Item?) -> Bool {
+        guard case .message(let a) = first, case .message(let b) = second else { return false }
+        return a.senderId == b.senderId && b.date.timeIntervalSince(a.date) < 300
+    }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}

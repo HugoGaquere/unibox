@@ -1,0 +1,317 @@
+import XCTest
+@testable import Unibox
+
+/// Runs against the throwaway Synapse that `ci/start_synapse.sh` starts and fills.
+@MainActor
+final class ServerTests: XCTestCase {
+    private func signIn(_ user: String = "demo", password: String? = nil) async throws -> MatrixAccount {
+        guard let server = ProcessInfo.processInfo.environment["UNIBOX_TEST_SERVER"] else {
+            throw XCTSkip("UNIBOX_TEST_SERVER is not set")
+        }
+        return try await MatrixAccount.signIn(server: server, username: user, password: password ?? "\(user)-password")
+    }
+
+    private func wait(_ what: String, seconds: Double = 30, until condition: () -> Bool) async throws {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while !condition() {
+            guard Date.now < deadline else { return XCTFail("Timed out waiting for: \(what)") }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func messages(_ conversation: Conversation) -> [Message] {
+        conversation.rows.compactMap { if case .message(let message, _, _) = $0 { message } else { nil } }
+    }
+
+    private func open(_ name: String, in inbox: Inbox) async throws -> Conversation {
+        try await wait("\(name) in the list") { inbox.chats.contains { $0.name == name } }
+        let chat = try XCTUnwrap(inbox.chats.first { $0.name == name })
+        let conversation = try await inbox.openConversation(chat)
+        await conversation.start()
+        return conversation
+    }
+
+    func testSignInLoadsChatsAndSessionRestores() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        try await wait("all chats") { inbox.chats.count == 8 && inbox.chats.allSatisfy { !$0.preview.isEmpty } }
+        try await wait("unread count") { inbox.chats.first { $0.name == "Alice Martin" }?.unreadCount == 2 }
+
+        let visible = inbox.chats.filter { !$0.isBridgeChat }
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: visible.map { ($0.name, $0.network) }),
+                       ["Alice Martin": .whatsapp, "Lea Petit": .whatsapp, "Tom Weber": .whatsapp,
+                        "Studio Nord": .instagram, "Weekend hike": .messenger, "Sam": .matrix])
+        let alice = try XCTUnwrap(inbox.chats.first { $0.name == "Alice Martin" })
+        XCTAssertEqual(alice.preview, "See you at eight!")
+        XCTAssertTrue(alice.isDirect)
+        let hike = try XCTUnwrap(inbox.chats.first { $0.name == "Weekend hike" })
+        XCTAssertEqual(hike.subtitle, "Messenger · 3 people")
+        XCTAssertNotNil(inbox.bridgeChat(for: .whatsapp))
+        let avatar = await inbox.media.image(try XCTUnwrap(alice.avatar), size: 96)
+        XCTAssertNotNil(avatar)
+        await inbox.close()
+
+        try SessionStore.save(account.stored)
+        let stored = try XCTUnwrap(SessionStore.load())
+        XCTAssertEqual(stored, account.stored)
+        let restored = try await MatrixAccount.restore(stored)
+        let restoredInbox = try await Inbox(account: restored)
+        await restoredInbox.resume()
+        try await wait("chats after restoring") { restoredInbox.chats.count == 8 }
+        await restoredInbox.close()
+        await restored.signOut()
+        SessionStore.clear()
+        XCTAssertNil(SessionStore.load())
+    }
+
+    func testWrongPasswordIsExplained() async throws {
+        do {
+            _ = try await signIn(password: "nope")
+            XCTFail("Signing in should have failed")
+        } catch let error where !(error is XCTSkip) {
+            XCTAssertEqual(friendlyMessage(for: error), "Wrong username or password.")
+        }
+    }
+
+    /// Two people really talk to each other through the server.
+    func testConversation() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let mine = try await open("Lea Petit", in: inbox)
+        try await wait("what the network allows") { mine.rules.features?.maxTextLength == 1000 }
+
+        let leaAccount = try await signIn("whatsapp_2")
+        let leaInbox = try await Inbox(account: leaAccount)
+        await leaInbox.resume()
+        let hers = try await open("Demo", in: leaInbox)
+
+        mine.draft = "Hello Lea"
+        await mine.send()
+        XCTAssertEqual(mine.draft, "")
+        try await wait("message sent") { self.messages(mine).last.map { $0.plainText == "Hello Lea" && $0.sendState == .sent && $0.eventId != nil } ?? false }
+        try await wait("message received") { self.messages(hers).last?.plainText == "Hello Lea" }
+
+        hers.reply(to: try XCTUnwrap(messages(hers).last))
+        hers.draft = "Hi!"
+        await hers.send()
+        try await wait("reply received") { self.messages(mine).last?.quote?.excerpt == "Hello Lea" }
+        XCTAssertEqual(messages(mine).last?.quote?.author, "You")
+
+        await mine.toggleReaction("👍", on: try XCTUnwrap(messages(mine).last))
+        try await wait("reaction received") { self.messages(hers).last?.reactions.first?.key == "👍" }
+        await hers.markRead()
+        try await wait("read receipt") { self.messages(mine).contains { $0.isOwn && $0.readAt != nil } || self.messages(mine).last?.isOwn == false }
+
+        let sent = try XCTUnwrap(messages(mine).last { $0.isOwn })
+        XCTAssertTrue(mine.canEdit(sent))
+        mine.draft = "unfinished"
+        mine.edit(sent)
+        XCTAssertEqual(mine.draft, "Hello Lea")
+        mine.draft = "Hello again"
+        await mine.send()
+        XCTAssertEqual(mine.draft, "unfinished")
+        try await wait("edit received") { self.messages(hers).contains { $0.plainText == "Hello again" && $0.isEdited } }
+
+        await mine.delete(try XCTUnwrap(messages(mine).last { $0.isOwn }))
+        try await wait("deletion received") { self.messages(hers).contains { $0.content == .deleted } }
+
+        mine.draft = String(repeating: "a", count: 1001)
+        XCTAssertFalse(mine.canSend)
+        mine.draft = "unfinished"
+        await mine.close()
+        let reopened = try await open("Lea Petit", in: inbox)
+        XCTAssertEqual(reopened.draft, "unfinished")
+        await inbox.refresh(reopened.chat.id)
+        XCTAssertEqual(inbox.chat(reopened.chat.id)?.draft, "unfinished")
+
+        for inbox in [inbox, leaInbox] { await inbox.close() }
+        for account in [account, leaAccount] { await account.signOut() }
+    }
+
+    func testPhotosFilesAndVoiceMessages() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let mine = try await open("Tom Weber", in: inbox)
+        let samAccount = try await signIn("sam")
+        let samInbox = try await Inbox(account: samAccount)
+        await samInbox.resume()
+        let direct = try await open("Sam", in: inbox)
+        let his = try await open("Demo", in: samInbox)
+        let loader = MediaLoader(client: samAccount.client)
+
+        // A bridged chat refuses what its network would drop, before anything is sent.
+        let large = URL.temporaryDirectory.appending(path: "large-\(UUID().uuidString).bin")
+        try Data(count: 1_000_001).write(to: large)
+        await mine.send([try Attachment.file(large)], caption: "")
+        XCTAssertNotNil(mine.errorMessage)
+
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).pngData { _ in }
+        let note = URL.temporaryDirectory.appending(path: "note.txt")
+        try Data("Buy bread".utf8).write(to: note)
+        await direct.send([try Attachment.image(picture), try Attachment.file(note)], caption: " Two things ")
+        XCTAssertNil(direct.errorMessage)
+        try await wait("photo and file received") { self.messages(his).suffix(2).map(\.content.kind) == ["image", "file"] }
+        guard case .image(_, let ratio, let caption) = messages(his).suffix(2).first?.content,
+              case .file(let file, let size, nil) = messages(his).last?.content else { return XCTFail("Wrong content") }
+        XCTAssertEqual(ratio, 1.5, accuracy: 0.01)
+        XCTAssertEqual(caption, "Two things")
+        XCTAssertEqual(size, 9)
+        let downloaded = try await loader.download(file)
+        XCTAssertEqual(downloaded.lastPathComponent, "note.txt")
+        XCTAssertEqual(try String(contentsOf: downloaded, encoding: .utf8), "Buy bread")
+
+        let source = try XCTUnwrap(Bundle(for: ServerTests.self).url(forResource: "voice", withExtension: "ogg"))
+        let recording = URL.temporaryDirectory.appending(path: "voice-\(UUID().uuidString).ogg")
+        try FileManager.default.copyItem(at: source, to: recording)
+        let isSent = await direct.send(VoiceRecorder.Recording(url: recording, mimeType: "audio/ogg; codecs=opus", duration: 4,
+                                                               waveform: [0, 0.5, 1]))
+        XCTAssertTrue(isSent)
+        try await wait("voice message received") { self.messages(his).last?.content.kind == "voice" }
+        guard case .voice(let voice, let duration, let waveform) = messages(his).last?.content else { return XCTFail("Wrong content") }
+        XCTAssertEqual(voice.mimeType, "audio/ogg; codecs=opus")
+        XCTAssertEqual(duration, 4, accuracy: 0.01)
+        XCTAssertEqual(waveform.count, 3)
+        XCTAssertEqual(try XCTUnwrap(waveform.last), 1, accuracy: 0.01)
+        let playable = try await loader.playable(voice)
+        XCTAssertEqual(playable.pathExtension, "caf")
+
+        for inbox in [inbox, samInbox] { await inbox.close() }
+        for account in [account, samAccount] { await account.signOut() }
+    }
+
+    func testNetworkTroubleAndRecovery() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        try await wait("Instagram trouble") { inbox.problem(with: .instagram)?.kind == .signedOut }
+        XCTAssertNil(inbox.problem(with: .whatsapp))
+        XCTAssertEqual(inbox.problems.map(\.network), [.instagram])
+
+        let botAccount = try await signIn("instagrambot")
+        let botInbox = try await Inbox(account: botAccount)
+        await botInbox.resume()
+        let chat = try await open("Demo", in: botInbox)
+        chat.draft = "State update for demo: `CONNECTED`"
+        await chat.send()
+        try await wait("recovery") { inbox.problem(with: .instagram) == nil }
+        // Leave the server as the interface tests expect it.
+        chat.draft = "State update for demo: `BAD_CREDENTIALS`"
+        await chat.send()
+        try await wait("trouble again") { inbox.problem(with: .instagram) != nil }
+
+        for inbox in [inbox, botInbox] { await inbox.close() }
+        for account in [account, botAccount] { await account.signOut() }
+    }
+
+    func testTyping() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let mine = try await open("Lea Petit", in: inbox)
+        let leaAccount = try await signIn("whatsapp_2")
+        var typing: [String] = []
+        let task = Task { for await names in inbox.typing(in: mine.chat.id) { typing = names } }
+        try await setTyping(true, leaAccount, in: mine.chat.id)
+        try await wait("typing") { typing == ["Lea Petit"] }
+        try await setTyping(false, leaAccount, in: mine.chat.id)
+        try await wait("typing stopped") { typing.isEmpty }
+        task.cancel()
+
+        await inbox.close()
+        for account in [account, leaAccount] { await account.signOut() }
+    }
+
+    /// Asks the server directly: tests can't link the SDK's own types, and the app doesn't send this.
+    private func setTyping(_ isTyping: Bool, _ account: MatrixAccount, in chatId: String) async throws {
+        func escaped(_ id: String) -> String { id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id }
+        let base = account.stored.homeserverUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let path = "/_matrix/client/v3/rooms/\(escaped(chatId))/typing/\(escaped(account.stored.userId))"
+        var request = URLRequest(url: try XCTUnwrap(URL(string: base + path)))
+        request.httpMethod = "PUT"
+        request.setValue("Bearer \(account.stored.accessToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = Data(#"{"typing": \#(isTyping), "timeout": 30000}"#.utf8)
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+
+    func testSearchFindsAndOpensOldMessages() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let chat = try await open("Tom Weber", in: inbox)
+        for _ in 0..<12 where messages(chat).count < 120 {
+            await chat.loadHistory()
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        // Indexing runs in the background, so ask again until it has caught up.
+        for _ in 0..<30 where !inbox.search.hits.contains(where: { $0.text == "Message number 17" }) {
+            await inbox.search.search("number 17")
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        XCTAssertFalse(inbox.search.hasFailed)
+        let hit = try XCTUnwrap(inbox.search.hits.first { $0.text == "Message number 17" })
+        XCTAssertEqual(hit.chatId, chat.chat.id)
+        XCTAssertFalse(inbox.search.hits.contains { $0.text == "Message number 120" })
+        await inbox.search.search("trai: \"lak")
+        try await wait("the start of words") { inbox.search.hits.contains { $0.text == "Found this lake near the trail." } }
+        await inbox.search.search("")
+        try await wait("cleared results") { inbox.search.hits.isEmpty }
+
+        let old = try await inbox.openConversation(chat.chat, at: hit.eventId)
+        try await wait("messages around the hit") { self.messages(old).contains { $0.eventId == hit.eventId } }
+        XCTAssertFalse(messages(old).contains { $0.plainText == "Message number 120" })
+        for _ in 0..<12 where !messages(old).contains(where: { $0.plainText == "Message number 120" }) {
+            await old.loadNewer()
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertTrue(messages(old).contains { $0.plainText == "Message number 120" })
+
+        await inbox.close()
+        await account.signOut()
+    }
+
+    func testHistoryLoadsCompletely() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let conversation = try await open("Tom Weber", in: inbox)
+        for _ in 0..<12 where messages(conversation).count < 120 {
+            await conversation.loadHistory()
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertEqual(messages(conversation).map(\.plainText), (1...120).map { "Message number \($0)" })
+        await inbox.close()
+        await account.signOut()
+    }
+
+    func testChatActions() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        try await wait("Sam in the list") { inbox.chats.contains { $0.name == "Sam" && $0.isUnread } }
+        var sam: Chat { inbox.chats.first { $0.name == "Sam" }! }
+
+        await inbox.toggleRead(sam)
+        try await wait("read") { !sam.isUnread }
+        await inbox.toggleRead(sam)
+        try await wait("marked as unread") { sam.isMarkedUnread }
+        await inbox.setFavourite(sam, true)
+        try await wait("favourite") { sam.isFavourite }
+        await inbox.setArchived(sam, true)
+        try await wait("archived") { sam.isArchived }
+        await inbox.setMuted(sam, true)
+        try await wait("muted") { sam.isMuted }
+        await inbox.setMuted(sam, false)
+        try await wait("unmuted") { !sam.isMuted }
+
+        await inbox.close()
+        await account.signOut()
+    }
+}
+
+private extension Message.Content {
+    var kind: String { String(describing: self).prefix { $0 != "(" }.description }
+}

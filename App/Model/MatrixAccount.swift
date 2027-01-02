@@ -1,0 +1,97 @@
+import Foundation
+import MatrixRustSDK
+
+/// Signs in to a Matrix server and owns the local database that goes with the session.
+struct MatrixAccount {
+    let client: Client
+    let stored: StoredSession
+
+    static func signIn(server: String, username: String, password: String) async throws -> MatrixAccount {
+        let storeId = UUID().uuidString
+        let storeKey = randomKey()
+        do {
+            let client = try await builder(storeId: storeId, storeKey: storeKey)
+                .serverNameOrHomeserverUrl(serverNameOrUrl: server)
+                .slidingSyncVersionBuilder(versionBuilder: .discover)
+                .build()
+            try await client.login(username: username, password: password,
+                                   initialDeviceName: "Pip on iPhone", deviceId: nil)
+            let stored = StoredSession(session: try client.session(), storeId: storeId, storeKey: storeKey)
+            return MatrixAccount(client: client, stored: stored)
+        } catch {
+            deleteStore(storeId)
+            throw error
+        }
+    }
+
+    static func restore(_ stored: StoredSession) async throws -> MatrixAccount {
+        let client = try await builder(storeId: stored.storeId, storeKey: stored.storeKey)
+            .homeserverUrl(url: stored.homeserverUrl)
+            .build()
+        try await client.restoreSession(session: stored.session)
+        return MatrixAccount(client: client, stored: stored)
+    }
+
+    func signOut() async {
+        try? await client.logout()
+        MediaLoader.clearDownloads()
+        Self.deleteStore(stored.storeId)
+    }
+
+    // MARK: - Local database
+
+    private static func builder(storeId: String, storeKey: String) throws -> ClientBuilder {
+        let folders = folders(storeId)
+        let searchIndex = folders.data.appending(path: "search")
+        for var folder in [folders.data, folders.cache, searchIndex] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+        }
+        let store = SqliteStoreBuilder(dataPath: folders.data.path, cachePath: folders.cache.path)
+            .passphrase(passphrase: storeKey)
+        return ClientBuilder()
+            .sqliteStore(config: store)
+            .withSearchIndexStore(path: searchIndex.path, key: storeKey)
+            // Fetches older messages in the background, so that search finds them.
+            .enableAutomaticBackPagination(enableAutomaticBackPagination: true)
+    }
+
+    private static func folders(_ storeId: String) -> (data: URL, cache: URL) {
+        (URL.applicationSupportDirectory.appending(path: "Sessions/\(storeId)"),
+         URL.cachesDirectory.appending(path: "Sessions/\(storeId)"))
+    }
+
+    private static func deleteStore(_ storeId: String) {
+        let folders = folders(storeId)
+        try? FileManager.default.removeItem(at: folders.data)
+        try? FileManager.default.removeItem(at: folders.cache)
+    }
+
+    private static func randomKey() -> String {
+        var generator = SystemRandomNumberGenerator()
+        return Data((0..<32).map { _ in UInt8.random(in: .min ... .max, using: &generator) }).base64EncodedString()
+    }
+}
+
+/// Turns SDK errors into something a person can act on.
+func friendlyMessage(for error: Error) -> String {
+    switch error {
+    case ClientError.MatrixApi(_, let code, let message, _):
+        switch code {
+        case "M_FORBIDDEN": "Wrong username or password."
+        case "M_LIMIT_EXCEEDED": "Too many attempts. Wait a minute and try again."
+        case "M_USER_DEACTIVATED": "This account has been deactivated."
+        default: message
+        }
+    case ClientError.Generic(let message, _):
+        message
+    case ClientBuildError.InvalidServerName, ClientBuildError.ServerUnreachable:
+        "Can't reach that server. Check the address and your connection."
+    case ClientBuildError.SlidingSyncVersion, ClientBuildError.SlidingSync:
+        "This server is too old: it doesn't support sliding sync."
+    default:
+        error.localizedDescription
+    }
+}

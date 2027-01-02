@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pip · iPhone</title>
+<link rel="stylesheet" href="studies.css">
+<link rel="stylesheet" href="screens.css">
+<link rel="stylesheet" href="flows.css">
+<body><main></main><script src="studies.js"></script><script src="screens.js"></script><script src="flows.js"></script>
+<script>function paint(id){
+  const b=boards[id]
+  main.className='final flow '+id+' '+b.style
+  main.innerHTML=statusBar+b.html
+}
+paint(location.search.slice(1)||'request')</script></body></html>

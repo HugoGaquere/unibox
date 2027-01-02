@@ -1,0 +1,80 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class AppModel {
+    enum Phase {
+        case launching
+        case signedOut
+        case signedIn(MatrixAccount, Inbox)
+        case failed(String)
+    }
+
+    private(set) var phase: Phase = .launching
+    @ObservationIgnored private var hasStarted = false
+
+    func start() async {
+        guard !hasStarted else { return }
+        hasStarted = true
+        #if DEBUG
+        // Lets CI open the real inbox for a screenshot. Not compiled into the app you install.
+        let environment = ProcessInfo.processInfo.environment
+        if environment["UNIBOX_DEMO_SIGNED_OUT"] != nil { SessionStore.clear() }
+        if let server = environment["UNIBOX_DEMO_SERVER"], let user = environment["UNIBOX_DEMO_USER"],
+           let password = environment["UNIBOX_DEMO_PASSWORD"] {
+            do { try await signIn(server: server, username: user, password: password) }
+            catch { phase = .failed(friendlyMessage(for: error)) }
+            return
+        }
+        #endif
+        await restore()
+    }
+
+    func restore() async {
+        guard let stored = SessionStore.load() else {
+            phase = .signedOut
+            return
+        }
+        phase = .launching
+        do {
+            try await open(MatrixAccount.restore(stored))
+        } catch {
+            phase = .failed(friendlyMessage(for: error))
+        }
+    }
+
+    func signIn(server: String, username: String, password: String) async throws {
+        let account = try await MatrixAccount.signIn(server: server, username: username, password: password)
+        do {
+            try SessionStore.save(account.stored)
+            try await open(account)
+        } catch {
+            SessionStore.clear()
+            await account.signOut()
+            throw error
+        }
+    }
+
+    func signOut() async {
+        if case .signedIn(let account, let inbox) = phase {
+            phase = .launching
+            await inbox.close()
+            await account.signOut()
+        }
+        SessionStore.clear()
+        phase = .signedOut
+    }
+
+    func scenePhaseChanged(isActive: Bool, isBackground: Bool) {
+        guard case .signedIn(_, let inbox) = phase else { return }
+        if isActive { Task { await inbox.resume() } }
+        if isBackground { Task { await inbox.pause() } }
+    }
+
+    private func open(_ account: MatrixAccount) async throws {
+        let inbox = try await Inbox(account: account)
+        phase = .signedIn(account, inbox)
+        await inbox.resume()
+    }
+}
