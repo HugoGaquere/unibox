@@ -106,6 +106,7 @@ struct MatrixAccount {
 
     /// Deleted with the rest of the account's data on sign-out.
     var bridgeCache: URL { Self.folders(stored.storeId).data.appending(path: "bridges.json") }
+    var chatSettingsCache: URL { Self.folders(stored.storeId).data.appending(path: "chats.json") }
 
     private static func builder(storeId: String, storeKey: String) throws -> ClientBuilder {
         let folders = folders(storeId)

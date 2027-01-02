@@ -44,6 +44,13 @@ struct InboxView: View {
         } message: {
             Text("Check that \(router.missingApp?.title ?? "") is installed.")
         }
+        .sheet(item: $router.snoozing) { SnoozeSheet(chat: $0, inbox: inbox) }
+        .alert(router.failure?.title ?? "", isPresented: isPresent($router.failure), presenting: router.failure) { failure in
+            Button("Try again") { Task { await failure.retry() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { failure in
+            Text(failure.detail)
+        }
         .onAppear {
             router.prepare = { [inbox] route in
                 switch route {
@@ -180,6 +187,12 @@ struct InboxView: View {
         case .unread:
             let unread = InboxSections(chats: inbox.acceptedChats, folder: folder, network: network).unread
             ChatListScreen(title: "Unread", chats: unread, empty: "No unread chats", inbox: inbox)
+        case .readReceipts(let chatId):
+            ReadReceiptsScreen(settings: inbox.settings, chatId: chatId)
+        case .lowPriority:
+            LowPriorityScreen(inbox: inbox)
+        case .snoozed:
+            SnoozedScreen(inbox: inbox)
         case .archived:
             let archived = InboxSections(chats: inbox.acceptedChats, folder: .archived, network: network)
             ChatListScreen(title: "Archived", chats: archived.unread + archived.recent, empty: "No archived chats",
@@ -202,6 +215,8 @@ struct InboxView: View {
                     Label("Inbox", systemImage: "tray").tag(InboxSections.Folder.inbox)
                     Label("Favourites", systemImage: "star").tag(InboxSections.Folder.favourites)
                 }
+                Button("Low Priority", systemImage: "tray.and.arrow.down") { router.open(.lowPriority) }
+                Button("Snoozed", systemImage: "clock") { router.open(.snoozed) }
                 Button("Archived", systemImage: "archivebox") { router.open(.archived) }
                 if !inbox.hiddenRequests.isEmpty {
                     Button("Hidden requests", systemImage: "eye.slash") { router.open(.hiddenRequests) }
@@ -265,7 +280,7 @@ struct InboxView: View {
     }
 }
 
-private struct SectionTitle: View {
+struct SectionTitle: View {
     let title: String
     init(_ title: String) { self.title = title }
 

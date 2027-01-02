@@ -40,6 +40,7 @@ final class Conversation {
     @ObservationIgnored let room: Room
     @ObservationIgnored let timeline: Timeline
     @ObservationIgnored private let bridges: BridgeInfo
+    @ObservationIgnored private let settings: ChatSettings
     @ObservationIgnored private var handle: TaskHandle?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var isLoadingHistory = false
@@ -47,12 +48,13 @@ final class Conversation {
     @ObservationIgnored private var hasReachedLatest = false
     @ObservationIgnored private var requestedQuotes: Set<String> = []
 
-    init(chat: Chat, room: Room, bridges: BridgeInfo, focusedEventId: String? = nil,
+    init(chat: Chat, room: Room, bridges: BridgeInfo, settings: ChatSettings, focusedEventId: String? = nil,
          filter: TimelineFilter = .all) async throws {
         self.chat = chat
         self.focusedEventId = focusedEventId
         self.room = room
         self.bridges = bridges
+        self.settings = settings
         timeline = try await room.timelineWithConfiguration(configuration: TimelineConfiguration(
             focus: focusedEventId.map {
                 .event(eventId: $0, numContextEvents: 40, threadMode: .automatic(hideThreadedEvents: false))
@@ -103,12 +105,13 @@ final class Conversation {
         isLoadingNewer = false
     }
 
-    /// Call when the latest message is on screen. The other person may see that you read it.
+    /// Call when the latest message is on screen. The other person may see that you read it, unless you are incognito.
     func markRead() async {
         // Someone who isn't a contact yet shouldn't learn that you looked.
         guard focusedEventId == nil else { return }
         if rules.isBridged, await bridges.isRequest(chat.id) { return }
-        try? await timeline.markAsRead(receiptType: .read)
+        // Without an answer nothing is sent: a public receipt must never stand in for a private one.
+        try? await timeline.markAsRead(receiptType: settings.readsPrivately(chat.id) ? .readPrivate : .read)
         if chat.isMarkedUnread { try? await room.setUnreadFlag(newValue: false) }
     }
 

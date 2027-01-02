@@ -125,10 +125,11 @@ struct ChatRow: View {
     }
 
     private var latestMessage: Text {
+        let returned = chat.snoozeEnded != nil ? Text("Snooze ended").foregroundStyle(Theme.action) + Text(" · ") : Text("")
         let mention = chat.mentionsMe && chat.isUnread ? Text("@ You").foregroundStyle(Theme.action) + Text(" · ") : Text("")
         let author = chat.previewAuthor.map { Text("\($0): ") } ?? Text("")
         let symbol = chat.previewSymbol.map { Text(Image(systemName: $0)) + Text(" ") } ?? Text("")
-        return mention + author + symbol + Text(chat.previewText)
+        return returned + mention + author + symbol + Text(chat.previewText)
     }
 
     @ViewBuilder private var time: some View {
@@ -148,16 +149,19 @@ struct ChatRow: View {
                 .frame(minWidth: 21, minHeight: 21)
                 .background(Theme.action, in: .capsule)
         } else if chat.isUnread {
-            Circle().fill(chat.isMuted ? Theme.secondary : Theme.action).frame(width: 10, height: 10).padding(.top, 5)
+            Circle().fill(isQuiet ? Theme.secondary : Theme.action).frame(width: 10, height: 10).padding(.top, 5)
         }
     }
 
-    private var needsAttention: Bool { chat.isUnread && !chat.isMuted }
+    private var isQuiet: Bool { chat.isMuted || chat.isLowPriority }
+    private var needsAttention: Bool { chat.isUnread && !isQuiet }
 
     private var spokenDescription: String {
         var parts = [chat.name, chat.network.title]
         if chat.unreadCount > 0 { parts.append("\(chat.unreadCount) unread") } else if chat.isMarkedUnread { parts.append("Marked as unread") }
         if chat.mentionsMe, chat.isUnread { parts.append("Mentions you") }
+        if chat.snoozeEnded != nil { parts.append("Snooze ended") }
+        if chat.isLowPriority { parts.append("Low priority") }
         if chat.isMuted { parts.append("Muted") }
         if chat.isFavourite { parts.append("Favourite") }
         parts.append(chat.draft.map { "Draft: \($0)" } ?? chat.preview)

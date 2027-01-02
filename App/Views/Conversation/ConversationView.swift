@@ -34,6 +34,7 @@ struct ConversationView: View {
     private var isOnline: Bool { inbox.connection != .offline }
     private var isFocused: Bool { conversation.focusedEventId != nil }
     private var problem: NetworkProblem? { chat.isBridgeChat ? nil : inbox.problem(with: chat.network) }
+    private var isIncognito: Bool { !chat.isBridgeChat && inbox.settings.isIncognito(chat.id) }
     private var canWrite: Bool { !conversation.isRequest || conversation.requestAnswer == .reply }
 
     private var focusedRowId: String? {
@@ -51,7 +52,7 @@ struct ConversationView: View {
             messages
                 .overlay { if conversation.rows.isEmpty { emptyState } }
                 .overlay(alignment: .bottomTrailing) { latestButton }
-                .modifier(EdgeBar(edge: .top) { warning })
+                .modifier(EdgeBar(edge: .top) { notices })
                 .modifier(EdgeBar(edge: .bottom) {
                     Group { if conversation.selection == nil { bottomBar } else { forwardButton } }.padding(.bottom, Self.gap(aboveEdge: screen.safeAreaInsets.bottom))
                 })
@@ -153,21 +154,53 @@ struct ConversationView: View {
         }
     }
 
-    @ViewBuilder private var warning: some View {
-        if let problem {
-            Button { router.open(.network(chat.network)) } label: {
-                WarningCard(title: problem.title(chat.network), detail: problem.detail, opensMore: true)
+    @ViewBuilder private var notices: some View {
+        if problem != nil || isIncognito {
+            VStack(spacing: 8) {
+                if let problem {
+                    Button { router.open(.network(chat.network)) } label: {
+                        WarningCard(title: problem.title(chat.network), detail: problem.detail, opensMore: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if isIncognito { incognitoStrip }
             }
-            .buttonStyle(.plain)
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
         }
+    }
+
+    private var incognitoStrip: some View {
+        HStack {
+            Text("Incognito").foregroundStyle(Theme.label)
+                .accessibilityLabel("Incognito on for \(chat.name). Replying can mark messages as read.")
+            Spacer()
+            Button("Change") { router.open(.readReceipts(chatId: chat.id)) }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.action)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+        }
+        .font(.body.weight(.semibold))
+        .padding(.horizontal, 20)
+        .frame(minHeight: 48)
+        .glass(in: Capsule())
     }
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
             if !typing.isEmpty { typingStrip }
             if conversation.isRequest { RequestPanel(conversation: conversation, inbox: inbox, onHide: onHide) }
+            if canWrite, isIncognito, chat.network != .matrix {
+                // On glass, because messages pass behind it. The strip at the top says it to VoiceOver.
+                Text("Replying can mark messages as read.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.label)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .glass(in: Capsule())
+                    .accessibilityHidden(true)
+            }
             if canWrite {
                 Composer(conversation: conversation, draft: conversation.draft, isOnline: isOnline, isPaused: problem?.kind == .signedOut,
                          isWriting: $isWriting, onSend: showLatest)

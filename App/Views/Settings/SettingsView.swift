@@ -32,6 +32,7 @@ struct SettingsView: View {
                     NavigationLink { InboxSettingsScreen() } label: { Label("Inbox", systemImage: "tray") }
                     NavigationLink { WritingScreen() } label: { Label("Writing", systemImage: "pencil") }
                     NavigationLink { VoiceScreen() } label: { Label("Voice and media", systemImage: "waveform") }
+                    NavigationLink { PrivacyScreen(inbox: inbox) } label: { Label("Privacy", systemImage: "hand.raised") }
                     NavigationLink { AppearanceScreen() } label: {
                         LabeledContent { Text(appearance.title).foregroundStyle(Theme.secondary) } label: { Label("Appearance", systemImage: "moon") }
                     }
