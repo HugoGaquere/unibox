@@ -31,6 +31,17 @@ final class UniboxUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }
 
+    /// A chat's row, scrolled clear of the search bar and the edge of the screen, where iOS keeps touches for itself.
+    private func row(_ name: String) -> XCUIElement {
+        let row = chat(name)
+        _ = row.waitForExistence(timeout: 5)
+        for _ in 0..<8 where !row.exists || row.frame.maxY > app.frame.height - 120 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        return row
+    }
+
     private func text(containing text: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
@@ -89,7 +100,7 @@ final class UniboxUITests: XCTestCase {
     func testLowPriority() throws {
         try forgetChatSettings()
         try launch()
-        chat("Weekend hike").press(forDuration: 1.2)
+        row("Weekend hike").press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Low Priority"].waitForExistence(timeout: 5))
         capture("row-menu")
         app.buttons["Low Priority"].tap()
@@ -116,7 +127,7 @@ final class UniboxUITests: XCTestCase {
                  ["msgtype": "m.text", "body": "Demo, can you bring mugs?", "m.mentions": ["user_ids": ["@demo:localhost"]]])
         XCTAssertTrue(chat("Weekend hike").waitForExistence(timeout: 20))
         capture("low-priority-mention")
-        chat("Weekend hike").tap()
+        row("Weekend hike").tap()
         XCTAssertTrue(text(containing: "can you bring mugs?").waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 2)
         back()
@@ -124,7 +135,7 @@ final class UniboxUITests: XCTestCase {
 
         app.buttons["Filter"].tap()
         app.buttons["Low Priority"].tap()
-        chat("Weekend hike").press(forDuration: 1.2)
+        row("Weekend hike").press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Move to Inbox"].waitForExistence(timeout: 5))
         app.buttons["Move to Inbox"].tap()
         XCTAssertTrue(app.staticTexts["No low priority chats"].waitForExistence(timeout: 10))
@@ -136,7 +147,7 @@ final class UniboxUITests: XCTestCase {
     func testSnooze() throws {
         try forgetChatSettings()
         try launch()
-        chat("Studio Nord").press(forDuration: 1.2)
+        row("Studio Nord").press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Snooze"].waitForExistence(timeout: 5))
         app.buttons["Snooze"].tap()
         XCTAssertTrue(button("Tomorrow").waitForExistence(timeout: 5))
@@ -173,7 +184,7 @@ final class UniboxUITests: XCTestCase {
         try launch()
         XCTAssertTrue(text(containing: "Snooze ended").waitForExistence(timeout: 20))
         capture("snooze-ended")
-        chat("Studio Nord").tap()
+        row("Studio Nord").tap()
         XCTAssertTrue(text(containing: "Thanks for the photos").waitForExistence(timeout: 20))
         back()
         XCTAssertTrue(text(containing: "Snooze ended").waitForNonExistence(timeout: 10))
@@ -195,7 +206,7 @@ final class UniboxUITests: XCTestCase {
         back()
         app.buttons["Close"].tap()
 
-        chat("Alice Martin").tap()
+        row("Alice Martin").tap()
         XCTAssertTrue(app.buttons["Change"].waitForExistence(timeout: 20))
         capture("incognito")
         app.buttons["More"].tap()
@@ -256,7 +267,7 @@ final class UniboxUITests: XCTestCase {
 
     func testTranscript() throws {
         try launch(transcript: "Let\u{2019}s take the early train. We can meet at the station at eight.")
-        chat("Studio Nord").tap()
+        row("Studio Nord").tap()
         XCTAssertTrue(app.buttons["Play voice message"].waitForExistence(timeout: 20))
         app.buttons["Play voice message"].tap()
         XCTAssertTrue(app.buttons["Transcribe"].waitForExistence(timeout: 10))
@@ -288,7 +299,7 @@ final class UniboxUITests: XCTestCase {
         capture("inbox")
         XCTAssertFalse(chat("WhatsApp bridge bot").exists)
 
-        chat("Alice Martin").tap()
+        row("Alice Martin").tap()
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
         capture("chat")
 
@@ -314,7 +325,7 @@ final class UniboxUITests: XCTestCase {
 
     func testOldMessagesStayInPlaceWhileScrolling() throws {
         try launch()
-        chat("Tom Weber").tap()
+        row("Tom Weber").tap()
         let table = app.tables["messages"]
         XCTAssertTrue(table.waitForExistence(timeout: 20))
         capture("long-chat")
@@ -333,12 +344,12 @@ final class UniboxUITests: XCTestCase {
 
     func testOtherScreens() throws {
         try launch()
-        chat("Weekend hike").tap()
+        row("Weekend hike").tap()
         XCTAssertTrue(text(containing: "But I can bring lunch").waitForExistence(timeout: 20))
         capture("group")
         app.navigationBars.buttons.firstMatch.tap()
 
-        chat("Studio Nord").press(forDuration: 1.2)
+        row("Studio Nord").press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Archive"].waitForExistence(timeout: 5))
         capture("chat-actions")
         app.buttons["Favourite"].tap()
@@ -359,7 +370,7 @@ final class UniboxUITests: XCTestCase {
 
         try launch(isDark: true)
         capture("inbox-dark")
-        chat("Alice Martin").tap()
+        row("Alice Martin").tap()
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
         capture("chat-dark")
         text(containing: "See you at eight!").press(forDuration: 1.2)
@@ -376,7 +387,7 @@ final class UniboxUITests: XCTestCase {
 
     func testSwipeToArchiveAndUndo() throws {
         try launch()
-        chat("Studio Nord").swipeLeft()
+        row("Studio Nord").swipeLeft()
         XCTAssertTrue(app.buttons["Archive"].waitForExistence(timeout: 5))
         capture("swipe-actions")
         app.buttons["Archive"].tap()
@@ -424,7 +435,7 @@ final class UniboxUITests: XCTestCase {
 
     func testMedia() throws {
         try launch()
-        chat("Studio Nord").tap()
+        row("Studio Nord").tap()
         XCTAssertTrue(app.buttons["Play video"].waitForExistence(timeout: 20))
         capture("media")
         app.buttons["Play voice message"].tap()
@@ -449,7 +460,7 @@ final class UniboxUITests: XCTestCase {
 
     func testPhotoViewer() throws {
         try launch()
-        chat("Alice Martin").tap()
+        row("Alice Martin").tap()
         let photo = app.buttons["Photo"].firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 1)
@@ -469,7 +480,7 @@ final class UniboxUITests: XCTestCase {
 
     func testForward() throws {
         try launch()
-        chat("Alice Martin").tap()
+        row("Alice Martin").tap()
         let message = text(containing: "Still up for a hike on Sunday?")
         XCTAssertTrue(message.waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 1)
@@ -496,7 +507,7 @@ final class UniboxUITests: XCTestCase {
 
     func testSwipeToReplyAndReactions() throws {
         try launch()
-        chat("Alice Martin").tap()
+        row("Alice Martin").tap()
         let message = text(containing: "See you at eight!")
         XCTAssertTrue(message.waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 1)
@@ -549,7 +560,7 @@ final class UniboxUITests: XCTestCase {
 
     func testVoicePlayerFollowsYou() throws {
         try launch()
-        chat("Studio Nord").tap()
+        row("Studio Nord").tap()
         XCTAssertTrue(app.buttons["Play voice message"].waitForExistence(timeout: 20))
         app.buttons["Play voice message"].tap()
         XCTAssertTrue(app.buttons["Playback speed"].waitForExistence(timeout: 10))
@@ -601,7 +612,7 @@ final class UniboxUITests: XCTestCase {
     /// The message box is made of three separate shapes that line up, as drawn in design/GLASS.md.
     func testMessageBox() throws {
         try launch()
-        chat("Alice Martin").tap()
+        row("Alice Martin").tap()
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
         let composer = app.descendants(matching: .any)["composer"].firstMatch
         composer.tap()
@@ -659,7 +670,7 @@ final class UniboxUITests: XCTestCase {
 
     func testDetails() throws {
         try launch()
-        chat("Weekend hike").tap()
+        row("Weekend hike").tap()
         XCTAssertTrue(text(containing: "But I can bring lunch").waitForExistence(timeout: 20))
         let composer = app.descendants(matching: .any)["composer"].firstMatch
         composer.tap()
@@ -694,7 +705,7 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(text(containing: "You, Still here").waitForExistence(timeout: 10))
         app.navigationBars.buttons.firstMatch.tap()
 
-        chat("Studio Nord").tap()
+        row("Studio Nord").tap()
         XCTAssertTrue(app.buttons["Open in Instagram"].waitForExistence(timeout: 20))
         app.descendants(matching: .any)["chat-header"].firstMatch.tap()
         app.buttons["Shared media"].tap()
@@ -758,7 +769,7 @@ final class UniboxUITests: XCTestCase {
             app.collectionViews.firstMatch.swipeUp(velocity: .slow)
         }
         capture("inbox-large-text-scrolled")
-        chat("Alice Martin").tap()
+        row("Alice Martin").tap()
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
         capture("chat-large-text")
         app.buttons["chat-header"].tap()
