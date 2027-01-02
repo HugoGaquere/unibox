@@ -17,21 +17,21 @@ struct SignInView: View {
         Form {
             Section {
                 LabeledContent("Server") {
-                    TextField("Server", text: $server, prompt: Text("matrix.example.org"))
+                    TextField("Server", text: $server, prompt: Text("matrix.example.org").foregroundStyle(Theme.secondary))
                         .keyboardType(.URL)
                         .focused($focus, equals: .server)
                         .submitLabel(.next)
                         .onSubmit { focus = .username }
                 }
                 LabeledContent("Username") {
-                    TextField("Username", text: $username, prompt: Text("Required"))
+                    TextField("Username", text: $username, prompt: Text("Required").foregroundStyle(Theme.secondary))
                         .textContentType(.username)
                         .focused($focus, equals: .username)
                         .submitLabel(.next)
                         .onSubmit { focus = .password }
                 }
                 LabeledContent("Password") {
-                    SecureField("Password", text: $password, prompt: Text("Required"))
+                    SecureField("Password", text: $password, prompt: Text("Required").foregroundStyle(Theme.secondary))
                         .textContentType(.password)
                         .focused($focus, equals: .password)
                         .submitLabel(.go)

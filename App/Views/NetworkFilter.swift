@@ -11,11 +11,24 @@ struct NetworkFilter: View {
     var body: some View {
         if networks.count > 1 {
             if typeSize.isAccessibilitySize {
-                Picker("Network", selection: $selection) {
-                    Text("All networks").tag(Network?.none)
-                    ForEach(networks) { Text($0.title).tag(Network?.some($0)) }
+                Menu {
+                    Picker("Network", selection: $selection) {
+                        Text("All networks").tag(Network?.none)
+                        ForEach(networks) { Text($0.title).tag(Network?.some($0)) }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(selection?.title ?? "All networks")
+                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                    }
+                    .foregroundStyle(Theme.label)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(.capsule)
+                    .glass(in: Capsule(), isInteractive: true)
                 }
-                .pickerStyle(.menu)
+                .buttonStyle(.plain)
+                .tint(Theme.label)
+                .padding(.horizontal, inset)
                 .padding(.vertical, 4)
             } else {
                 ScrollView(.horizontal) {

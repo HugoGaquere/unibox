@@ -19,7 +19,8 @@ final class UniboxUITests: XCTestCase {
         // Pip's own setting, because the simulator doesn't always follow a change of the system's.
         if isDark { app.launchArguments += ["-appearance", "dark"] }
         app.launch()
-        XCTAssertTrue(chat("Alice Martin").waitForExistence(timeout: 90))
+        // Large text leaves room for only one or two chats.
+        XCTAssertTrue((textSize == nil ? chat("Alice Martin") : text(containing: "Instagram needs attention")).waitForExistence(timeout: 90))
         // Rows move until every chat and the warning about Instagram are there, and a tap could miss.
         XCTAssertTrue(text(containing: "Instagram needs attention").waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 1)
@@ -465,8 +466,21 @@ final class UniboxUITests: XCTestCase {
     func testLargeText() throws {
         try launch(textSize: "UICTContentSizeCategoryAccessibilityXL")
         capture("inbox-large-text")
+        for _ in 0..<12 where !chat("Alice Martin").exists || chat("Alice Martin").frame.midY > app.frame.height * 0.7 {
+            app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+        }
+        capture("inbox-large-text-scrolled")
         chat("Alice Martin").tap()
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
         capture("chat-large-text")
+        app.buttons["chat-header"].tap()
+        XCTAssertTrue(app.navigationBars["Chat details"].waitForExistence(timeout: 5))
+        capture("details-large-text")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["chat-header"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        capture("settings-large-text")
     }
 }

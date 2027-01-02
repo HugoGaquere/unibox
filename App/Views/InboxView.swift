@@ -301,7 +301,7 @@ private struct CountRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol).foregroundStyle(Theme.action).frame(width: 24).accessibilityHidden(true)
+                Image(systemName: symbol).foregroundStyle(Theme.action).frame(minWidth: 24).accessibilityHidden(true)
                 Text(title).foregroundStyle(Theme.label)
                 Spacer()
                 if count > 0 { Text("\(count)").foregroundStyle(Theme.secondary) }

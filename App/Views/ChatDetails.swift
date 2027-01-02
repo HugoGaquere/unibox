@@ -158,6 +158,7 @@ private struct MemberLink: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 56 }
     }
 }
 

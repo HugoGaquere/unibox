@@ -105,7 +105,7 @@ private struct PersonSearchForm: View {
         Section {
             if search.usesPhoneNumber {
                 LabeledContent("Phone") {
-                    TextField("Phone", text: $search.text, prompt: Text("+1 202 555 0143"))
+                    TextField("Phone", text: $search.text, prompt: Text("+1 202 555 0143").foregroundStyle(Theme.secondary))
                         .keyboardType(.phonePad)
                         .textContentType(.telephoneNumber)
                         .multilineTextAlignment(.trailing)
@@ -116,7 +116,7 @@ private struct PersonSearchForm: View {
             } else {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondary).accessibilityHidden(true)
-                    TextField("Name or username", text: $search.text)
+                    TextField("Name or username", text: $search.text, prompt: Text("Name or username").foregroundStyle(Theme.secondary))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.search)
