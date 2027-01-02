@@ -1,6 +1,6 @@
 import MatrixRustSDK
 import ImageIO
-import SwiftUI
+import os
 import UIKit
 import UniformTypeIdentifiers
 
@@ -35,6 +35,7 @@ struct RemoteFile: Hashable {
 final class MediaLoader: @unchecked Sendable {
     private let client: Client
     private let cache = NSCache<NSString, UIImage>()
+    private let loading = OSAllocatedUnfairLock<[String: Task<UIImage?, Never>]>(initialState: [:])
 
     init(client: Client) {
         self.client = client
@@ -42,12 +43,26 @@ final class MediaLoader: @unchecked Sendable {
     }
 
     func cached(_ media: Media, size: Int?) -> UIImage? {
-        cache.object(forKey: key(media, size))
+        cache.object(forKey: key(media, size) as NSString)
     }
 
     /// `size` is the longest side in pixels; nil loads the original.
     func image(_ media: Media, size: Int?) async -> UIImage? {
         if let image = cached(media, size: size) { return image }
+        // The same picture is often wanted several times at once, for example next to each message of one person.
+        let id = key(media, size)
+        let task = loading.withLock { loading in
+            if let task = loading[id] { return task }
+            let task = Task { await self.load(media, size: size) }
+            loading[id] = task
+            return task
+        }
+        let image = await task.value
+        loading.withLock { $0[id] = nil }
+        return image
+    }
+
+    private func load(_ media: Media, size: Int?) async -> UIImage? {
         guard let source = try? media.source() else { return nil }
         var data: Data?
         if let size {
@@ -55,9 +70,22 @@ final class MediaLoader: @unchecked Sendable {
         }
         // Servers can't make thumbnails of encrypted files.
         if data == nil { data = try? await client.getMediaContent(mediaSource: source, progressWatcher: nil) }
-        guard let data, let image = await UIImage(data: data)?.byPreparingForDisplay() else { return nil }
-        cache.setObject(image, forKey: key(media, size), cost: Int(image.size.width * image.size.height * 4))
+        guard let data, let image = Self.decoded(data, size: size) else { return nil }
+        cache.setObject(image, forKey: key(media, size) as NSString, cost: Int(image.size.width * image.size.height * 4))
         return image
+    }
+
+    /// Ready to show, so that the screen doesn't have to decode it while scrolling. A picture much larger than asked for
+    /// is made smaller: a photo from a camera would take 50 MB of memory.
+    static func decoded(_ data: Data, size: Int?) -> UIImage? {
+        guard let size, let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return UIImage(data: data)?.preparingForDisplay()
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: size * 2,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
     }
 
     /// Downloads a file, once, and returns where it is on this iPhone.
@@ -107,43 +135,5 @@ final class MediaLoader: @unchecked Sendable {
         return files.compactMap { ($0 as? URL).flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } }.reduce(0, +)
     }
 
-    private func key(_ media: Media, _ size: Int?) -> NSString { "\(media.url)#\(size ?? 0)" as NSString }
-}
-
-private struct MediaLoaderKey: EnvironmentKey {
-    static let defaultValue: MediaLoader? = nil
-}
-
-extension EnvironmentValues {
-    var mediaLoader: MediaLoader? {
-        get { self[MediaLoaderKey.self] }
-        set { self[MediaLoaderKey.self] = newValue }
-    }
-}
-
-struct RemoteImage<Placeholder: View>: View {
-    let media: Media?
-    let size: Int?
-    var contentMode: ContentMode = .fill
-    @ViewBuilder let placeholder: Placeholder
-
-    @Environment(\.mediaLoader) private var loader
-    @State private var loaded: (media: Media, image: UIImage)?
-
-    var body: some View {
-        if let image = current {
-            Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
-        } else {
-            placeholder.task(id: media) {
-                guard let media, let image = await loader?.image(media, size: size) else { return }
-                loaded = (media, image)
-            }
-        }
-    }
-
-    private var current: UIImage? {
-        guard let media else { return nil }
-        if let loaded, loaded.media == media { return loaded.image }
-        return loader?.cached(media, size: size)
-    }
+    private func key(_ media: Media, _ size: Int?) -> String { "\(media.url)#\(size ?? 0)" }
 }

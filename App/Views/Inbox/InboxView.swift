@@ -4,7 +4,7 @@ struct InboxView: View {
     let inbox: Inbox
     let account: MatrixAccount
 
-    @State private var router = Router()
+    @Environment(Router.self) private var router
     @State private var network: Network?
     @State private var folder = InboxSections.Folder.inbox
     @State private var search = ""
@@ -17,6 +17,7 @@ struct InboxView: View {
     private static let unreadPreview = 4
 
     var body: some View {
+        @Bindable var router = router
         NavigationStack(path: $router.path) {
             Group {
                 if isSearching { searchScreen } else { list }
@@ -28,10 +29,9 @@ struct InboxView: View {
             .navigationDestination(for: Route.self, destination: destination)
         }
         .tint(Theme.action)
-        .environment(router)
         .environment(\.mediaLoader, inbox.media)
         .sheet(isPresented: $router.showsSettings) {
-            SettingsView(inbox: inbox, account: account) { router.open(.chat($0.id)) }.environment(router)
+            SettingsView(inbox: inbox, account: account) { router.open(.chat($0.id)) }
         }
         .sheet(isPresented: $showsNewChat) {
             NewChatSheet(inbox: inbox, network: network) { route in
@@ -140,9 +140,7 @@ struct InboxView: View {
     }
 
     private func rows(_ chats: [Chat]) -> some View {
-        ForEach(chats) { chat in
-            ChatRow(chat: chat, inbox: inbox, onArchive: { archive(chat) }) { router.open(.chat(chat.id)) }
-        }
+        ForEach(chats) { ChatRow(chat: $0, inbox: inbox) }
     }
 
     private var searchResults: [Chat] {
@@ -253,13 +251,6 @@ struct InboxView: View {
             }
         }
     }
-
-    private func archive(_ chat: Chat) {
-        Task {
-            guard await inbox.setArchived(chat, true) else { return }
-            router.offerUndo("Archived") { await inbox.setArchived(chat, false) }
-        }
-    }
 }
 
 private struct SectionTitle: View {
@@ -321,66 +312,5 @@ extension View {
         listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
-    }
-}
-
-private struct ChatListScreen: View {
-    let title: String
-    let chats: [Chat]
-    let empty: String
-    let inbox: Inbox
-    @Environment(Router.self) private var router
-
-    var body: some View {
-        List(chats) { chat in
-            ChatRow(chat: chat, inbox: inbox, onArchive: { Task { await inbox.setArchived(chat, true) } }) {
-                router.open(.chat(chat.id))
-            }
-        }
-        .listStyle(.plain)
-        .overlay { if chats.isEmpty { ContentUnavailableView(empty, systemImage: "tray") } }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private struct InvitationsScreen: View {
-    let inbox: Inbox
-    @Environment(Router.self) private var router
-    @State private var declining: Chat?
-
-    var body: some View {
-        List(inbox.invites) { chat in
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    Avatar(name: chat.name, media: chat.avatar, tint: chat.network.color, size: 44)
-                    VStack(alignment: .leading) {
-                        Text(chat.name).font(.headline)
-                        Text(chat.network.title).font(.subheadline).foregroundStyle(chat.network.color)
-                    }
-                }
-                HStack {
-                    Button("Accept") { accept(chat) }.buttonStyle(.borderedProminent).foregroundStyle(Theme.onAction)
-                    Button("Decline", role: .destructive) { declining = chat }.buttonStyle(.bordered)
-                }
-            }
-            .padding(.vertical, 6)
-        }
-        .listStyle(.plain)
-        .overlay { if inbox.invites.isEmpty { ContentUnavailableView("No invitations", systemImage: "envelope") } }
-        .confirmationDialog("Decline this invitation?", isPresented: isPresent($declining), titleVisibility: .visible, presenting: declining) { chat in
-            Button("Decline", role: .destructive) { Task { await inbox.decline(chat) } }
-        } message: { chat in
-            Text("You won't join \(chat.name) unless you're invited again.")
-        }
-        .navigationTitle("Invitations")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func accept(_ chat: Chat) {
-        Task {
-            await inbox.accept(chat)
-            if await inbox.waitForChat(chat.id) { router.open(.chat(chat.id)) }
-        }
     }
 }

@@ -133,6 +133,18 @@ final class UniboxUITests: XCTestCase {
         capture("details-dark")
     }
 
+    func testSwipeToArchiveAndUndo() throws {
+        try launch()
+        chat("Studio Nord").swipeLeft()
+        XCTAssertTrue(app.buttons["Archive"].waitForExistence(timeout: 5))
+        capture("swipe-actions")
+        app.buttons["Archive"].tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10))
+        XCTAssertTrue(chat("Studio Nord").waitForNonExistence(timeout: 5))
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(chat("Studio Nord").waitForExistence(timeout: 10))
+    }
+
     func testAppIcon() {
         // The icon arrives a moment after the app is installed.
         XCUIDevice.shared.press(.home)

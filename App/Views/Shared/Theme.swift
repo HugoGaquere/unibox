@@ -45,39 +45,21 @@ extension Date {
 extension Network {
     var color: Color {
         switch self {
-        case .whatsapp: Theme.color(0x08754C, 0x70DCAB)
-        case .instagram: Theme.color(0xAF3066, 0xFF99C3)
-        case .messenger: Theme.color(0x3859C4, 0xA9BCFF)
-        case .telegram: Theme.color(0x0B6A94, 0x7FD0F5)
-        case .signal: Theme.color(0x4A45B8, 0xBDB8FF)
+        case .whatsapp: Self.whatsappColor
+        case .instagram: Self.instagramColor
+        case .messenger: Self.messengerColor
+        case .telegram: Self.telegramColor
+        case .signal: Self.signalColor
         case .matrix: Theme.secondary
         }
     }
-}
 
-/// A round picture, or initials when there is none.
-struct Avatar: View {
-    let name: String
-    let media: Media?
-    var tint: Color = Theme.secondary
-    let size: CGFloat
-
-    var body: some View {
-        RemoteImage(media: media, size: 192) {
-            Text(initials)
-                .font(.system(size: size * 0.36, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: size, height: size)
-                .background(tint.opacity(0.15))
-        }
-        .frame(width: size, height: size)
-        .clipShape(.circle)
-        .accessibilityHidden(true)
-    }
-
-    private var initials: String {
-        String(name.split(separator: " ").prefix(2).compactMap(\.first)).uppercased()
-    }
+    // Made once. Two dynamic colours are never equal, so new ones would redraw every view that uses them.
+    private static let whatsappColor = Theme.color(0x08754C, 0x70DCAB)
+    private static let instagramColor = Theme.color(0xAF3066, 0xFF99C3)
+    private static let messengerColor = Theme.color(0x3859C4, 0xA9BCFF)
+    private static let telegramColor = Theme.color(0x0B6A94, 0x7FD0F5)
+    private static let signalColor = Theme.color(0x4A45B8, 0xBDB8FF)
 }
 
 /// The app's bird, on sign-in and first sync.
@@ -113,4 +95,9 @@ struct WarningCard: View {
         .background(Theme.warningFill, in: .rect(cornerRadius: 20))
         .accessibilityElement(children: .combine)
     }
+}
+
+/// Drives a dialog from an optional value: closing the dialog clears it.
+func isPresent<Value>(_ value: Binding<Value?>) -> Binding<Bool> {
+    Binding { value.wrappedValue != nil } set: { if !$0 { value.wrappedValue = nil } }
 }

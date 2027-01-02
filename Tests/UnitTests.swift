@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import XCTest
 @testable import Unibox
 
@@ -361,8 +362,12 @@ final class UnitTests: XCTestCase {
     // MARK: - Conversation rows
 
     private func message(_ id: String, from sender: String, at seconds: TimeInterval, isOwn: Bool = false) -> ConversationRow.Item {
-        .message(Message(id: id, reference: .eventId(eventId: id), senderId: sender, senderName: sender, isOwn: isOwn,
-                         date: Date(timeIntervalSince1970: seconds), content: .text(AttributedString(id)), plainText: id))
+        .message(sample(id, from: sender, at: seconds, isOwn: isOwn))
+    }
+
+    private func sample(_ id: String, from sender: String, at seconds: TimeInterval = 0, isOwn: Bool = false) -> Message {
+        Message(id: id, reference: .eventId(eventId: id), senderId: sender, senderName: sender, isOwn: isOwn,
+                date: Date(timeIntervalSince1970: seconds), content: .text(AttributedString(id)), plainText: id)
     }
 
     func testRowsGroupMessagesAndCountNewOnes() {
@@ -381,6 +386,67 @@ final class UnitTests: XCTestCase {
         }
         XCTAssertEqual(runs, ["s-", "-e", "se", "se", "se"])
         XCTAssertEqual(rows[4], .unread(id: "marker", count: 1))
+    }
+
+    // MARK: - Drafts
+
+    @MainActor
+    func testAnEditGivesTheDraftBack() {
+        let draft = MessageDraft()
+        draft.text = "Hi @an"
+        draft.insertMention(Member(id: "@anna:x", name: "Anna"))
+        draft.text += "how are you?"
+        draft.edit(sample("sent", from: "me", isOwn: true))
+        XCTAssertEqual(draft.text, "sent")
+        XCTAssertEqual(draft.textToSave, "Hi @Anna how are you?")
+        draft.text = "changed"
+        let edit = draft.take()
+        XCTAssertEqual(edit.text, "changed")
+        XCTAssertTrue(edit.mode.isEdit)
+        XCTAssertEqual(draft.text, "Hi @Anna how are you?")
+        XCTAssertEqual(draft.mentions.map(\.name), ["Anna"])
+        XCTAssertEqual(draft.mode, .new)
+    }
+
+    @MainActor
+    func testWhatCouldNotBeSentComesBack() {
+        let draft = MessageDraft()
+        let original = sample("question", from: "a")
+        draft.reply(to: original)
+        draft.text = "  answer "
+        let content = draft.take()
+        XCTAssertEqual(content.text, "answer")
+        XCTAssertTrue(draft.isBlank)
+        XCTAssertEqual(draft.mode, .new)
+        draft.putBack(content)
+        XCTAssertEqual(draft.text, "answer")
+        XCTAssertEqual(draft.mode, .reply(original))
+    }
+
+    @MainActor
+    func testDeletingTheEndOfANameDeletesTheName() {
+        let draft = MessageDraft()
+        draft.text = "Hi @"
+        draft.insertMention(Member(id: "@anna:x", name: "Anna"))
+        draft.text = "Hi @Anna"
+        draft.removeBrokenMentions(before: "Hi @Anna ")
+        XCTAssertEqual(draft.text, "Hi @Anna")
+        draft.text = "Hi @Ann"
+        draft.removeBrokenMentions(before: "Hi @Anna")
+        XCTAssertEqual(draft.text, "Hi ")
+        XCTAssertTrue(draft.mentions.isEmpty)
+    }
+
+    // MARK: - Pictures
+
+    func testLargePicturesAreMadeSmaller() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 2000), format: format).pngData { _ in }
+        XCTAssertEqual(MediaLoader.decoded(photo, size: 900)?.size, CGSize(width: 1800, height: 1200))
+        XCTAssertEqual(MediaLoader.decoded(photo, size: nil)?.size, CGSize(width: 3000, height: 2000))
+        let small = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100), format: format).pngData { _ in }
+        XCTAssertEqual(MediaLoader.decoded(small, size: 900)?.size, CGSize(width: 100, height: 100))
     }
 
     func testNothingNewMeansNoDivider() {

@@ -79,7 +79,7 @@ struct RequestPanel: View {
 
     private var network: String { conversation.chat.network.title }
     private var isHidden: Bool { inbox.chat(conversation.chat.id)?.isArchived ?? false }
-    private var hasDraft: Bool { !conversation.draft.isEmpty }
+    private var hasDraft: Bool { !conversation.draft.isBlank }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {

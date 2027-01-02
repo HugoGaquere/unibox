@@ -6,6 +6,8 @@ import UIKit
 /// scroll views don't guarantee.
 struct MessageTable<RowView: View>: UIViewRepresentable {
     let rows: [ConversationRow]
+    /// Differs whenever `rows` does.
+    let revision: Int
     /// The row to open at, when it isn't the latest message.
     var focusedRowId: String?
     /// Increase to scroll to the latest message.
@@ -53,6 +55,7 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
     final class Coordinator: NSObject, UITableViewDelegate, UIGestureRecognizerDelegate {
         private var parent: MessageTable
         private var source: UITableViewDiffableDataSource<Int, String>?
+        private var revision: Int?
         private var rows: [String: ConversationRow] = [:]
         private var order: [String] = []
         private var resized: [String: String] = [:]
@@ -99,10 +102,11 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
                     table.setContentOffset(Self.latest(table), animated: !UIAccessibility.isReduceMotionEnabled)
                 }
             }
+            // The keyboard alone gets here for every frame of its movement.
+            guard parent.revision != revision || parent.resized != resized else { return }
+            revision = parent.revision
             let newOrder = parent.rows.reversed().map(\.id)
             let newRows = Dictionary(parent.rows.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-            guard newOrder != order || newRows != rows || parent.resized != resized else { return }
-
             let changed = newOrder.filter { id in rows[id].map { $0 != newRows[id] || resized[id] != parent.resized[id] } ?? false }
             resized = parent.resized
             let isFirstLoad = order.isEmpty && !newOrder.isEmpty

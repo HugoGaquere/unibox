@@ -91,14 +91,14 @@ final class ServerTests: XCTestCase {
         await leaInbox.resume()
         let hers = try await open("Demo", in: leaInbox)
 
-        mine.draft = "Hello Lea"
+        mine.draft.text = "Hello Lea"
         await mine.send()
-        XCTAssertEqual(mine.draft, "")
+        XCTAssertEqual(mine.draft.text, "")
         try await wait("message sent") { self.messages(mine).last.map { $0.plainText == "Hello Lea" && $0.sendState == .sent && $0.eventId != nil } ?? false }
         try await wait("message received") { self.messages(hers).last?.plainText == "Hello Lea" }
 
-        hers.reply(to: try XCTUnwrap(messages(hers).last))
-        hers.draft = "Hi!"
+        hers.draft.reply(to: try XCTUnwrap(messages(hers).last))
+        hers.draft.text = "Hi!"
         await hers.send()
         try await wait("reply received") { self.messages(mine).last?.quote?.excerpt == "Hello Lea" }
         XCTAssertEqual(messages(mine).last?.quote?.author, "You")
@@ -110,23 +110,23 @@ final class ServerTests: XCTestCase {
 
         let sent = try XCTUnwrap(messages(mine).last { $0.isOwn })
         XCTAssertTrue(mine.canEdit(sent))
-        mine.draft = "unfinished"
-        mine.edit(sent)
-        XCTAssertEqual(mine.draft, "Hello Lea")
-        mine.draft = "Hello again"
+        mine.draft.text = "unfinished"
+        mine.draft.edit(sent)
+        XCTAssertEqual(mine.draft.text, "Hello Lea")
+        mine.draft.text = "Hello again"
         await mine.send()
-        XCTAssertEqual(mine.draft, "unfinished")
+        XCTAssertEqual(mine.draft.text, "unfinished")
         try await wait("edit received") { self.messages(hers).contains { $0.plainText == "Hello again" && $0.isEdited } }
 
         await mine.delete(try XCTUnwrap(messages(mine).last { $0.isOwn }))
         try await wait("deletion received") { self.messages(hers).contains { $0.content == .deleted } }
 
-        mine.draft = String(repeating: "a", count: 1001)
+        mine.draft.text = String(repeating: "a", count: 1001)
         XCTAssertFalse(mine.canSend)
-        mine.draft = "unfinished"
+        mine.draft.text = "unfinished"
         await mine.close()
         let reopened = try await open("Lea Petit", in: inbox)
-        XCTAssertEqual(reopened.draft, "unfinished")
+        XCTAssertEqual(reopened.draft.text, "unfinished")
         await inbox.refresh(reopened.chat.id)
         XCTAssertEqual(inbox.chat(reopened.chat.id)?.draft, "unfinished")
 
@@ -231,11 +231,11 @@ final class ServerTests: XCTestCase {
         let botInbox = try await Inbox(account: botAccount)
         await botInbox.resume()
         let chat = try await open("Demo", in: botInbox)
-        chat.draft = "State update for demo: `CONNECTED`"
+        chat.draft.text = "State update for demo: `CONNECTED`"
         await chat.send()
         try await wait("recovery") { inbox.problem(with: .instagram) == nil }
         // Leave the server as the interface tests expect it.
-        chat.draft = "State update for demo: `BAD_CREDENTIALS`"
+        chat.draft.text = "State update for demo: `BAD_CREDENTIALS`"
         await chat.send()
         try await wait("trouble again") { inbox.problem(with: .instagram) != nil }
 
@@ -333,11 +333,11 @@ final class ServerTests: XCTestCase {
         await chloeInbox.resume()
         let hers = try await open("Weekend hike", in: chloeInbox)
 
-        mine.draft = "Thanks @chl"
+        mine.draft.text = "Thanks @chl"
         XCTAssertEqual(mine.mentionSuggestions.map(\.name), ["Chloe"])
-        mine.insertMention(try XCTUnwrap(mine.mentionSuggestions.first))
-        XCTAssertEqual(mine.draft, "Thanks @Chloe ")
-        mine.draft += "& co"
+        mine.draft.insertMention(try XCTUnwrap(mine.mentionSuggestions.first))
+        XCTAssertEqual(mine.draft.text, "Thanks @Chloe ")
+        mine.draft.text += "& co"
         await mine.send()
         try await wait("the mention") { self.messages(hers).last?.mentions.first?.userId == "@messenger_1:localhost" }
         XCTAssertEqual(messages(hers).last?.plainText, "Thanks @Chloe & co")
@@ -416,9 +416,9 @@ final class ServerTests: XCTestCase {
         try await wait("Sam in the list") { inbox.chats.contains { $0.name == "Sam" && $0.isUnread } }
         var sam: Chat { inbox.chats.first { $0.name == "Sam" }! }
 
-        await inbox.toggleRead(sam)
+        await inbox.perform(.read, on: sam)
         try await wait("read") { !sam.isUnread }
-        await inbox.toggleRead(sam)
+        await inbox.perform(.read, on: sam)
         try await wait("marked as unread") { sam.isMarkedUnread }
         await inbox.setFavourite(sam, true)
         try await wait("favourite") { sam.isFavourite }

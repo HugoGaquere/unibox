@@ -4,14 +4,13 @@ import SwiftUI
 struct ChatRow: View {
     let chat: Chat
     let inbox: Inbox
-    let onArchive: () -> Void
-    let onOpen: () -> Void
 
+    @Environment(Router.self) private var router
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var typing: [String] = []
 
     var body: some View {
-        Button(action: onOpen) {
+        Button { router.open(.chat(chat.id)) } label: {
             Group {
                 if typeSize.isAccessibilitySize { largeLayout } else { standardLayout }
             }
@@ -29,47 +28,15 @@ struct ChatRow: View {
             typing = []
             for await names in inbox.typing(in: chat.id) { typing = names }
         }
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            readButton.tint(Theme.action)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            archiveButton.tint(.indigo)
-            muteButton.tint(.gray)
-        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) { swipe([.read]) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { swipe([.archive, .mute]) }
         .contextMenu {
-            Group {
-                readButton
-                Button(chat.isFavourite ? "Remove from favourites" : "Favourite",
-                       systemImage: chat.isFavourite ? "star.slash" : "star") {
-                    Task { await inbox.setFavourite(chat, !chat.isFavourite) }
-                }
-                muteButton
-                archiveButton
-            }
-            .tint(Theme.label)
+            ForEach(ChatAction.allCases) { ChatActionButton(action: $0, chat: chat, inbox: inbox, router: router) }.tint(Theme.label)
         }
     }
 
-    // MARK: - Actions
-
-    private var readButton: some View {
-        Button(chat.isUnread ? "Mark as read" : "Mark as unread",
-               systemImage: chat.isUnread ? "envelope.open" : "envelope.badge") {
-            Task { await inbox.toggleRead(chat) }
-        }
-    }
-
-    private var muteButton: some View {
-        Button(chat.isMuted ? "Unmute" : "Mute", systemImage: chat.isMuted ? "bell" : "bell.slash") {
-            Task { await inbox.setMuted(chat, !chat.isMuted) }
-        }
-    }
-
-    private var archiveButton: some View {
-        Button(chat.isArchived ? "Unarchive" : "Archive",
-               systemImage: chat.isArchived ? "tray.and.arrow.up" : "archivebox") {
-            if chat.isArchived { Task { await inbox.setArchived(chat, false) } } else { onArchive() }
-        }
+    private func swipe(_ actions: [ChatAction]) -> some View {
+        ForEach(actions) { ChatActionButton(action: $0, chat: chat, inbox: inbox, router: router).tint($0.tint) }
     }
 
     // MARK: - Layouts
