@@ -7,6 +7,7 @@ struct ChatRow: View {
 
     @Environment(Router.self) private var router
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(SwipeActions.key) private var swipes = SwipeActions.standard
     @State private var typing: [String] = []
 
     var body: some View {
@@ -28,8 +29,8 @@ struct ChatRow: View {
             typing = []
             for await names in inbox.typing(in: chat.id) { typing = names }
         }
-        .swipeActions(edge: .leading, allowsFullSwipe: true) { swipe([.read]) }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) { swipe([.archive, .mute]) }
+        .swipeActions(edge: .leading, allowsFullSwipe: swipes.right.allowsFullSwipe) { swipe(swipes.right.actions) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: swipes.left.allowsFullSwipe) { swipe(swipes.left.actions) }
         .contextMenu {
             ForEach(ChatAction.allCases) { ChatActionButton(action: $0, chat: chat, inbox: inbox, router: router) }.tint(Theme.label)
         }

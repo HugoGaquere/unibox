@@ -29,6 +29,7 @@ struct SettingsView: View {
                     Section("Networks") { ForEach(networks) { networkRow($0) } }.headerProminence(.increased)
                 }
                 Section {
+                    NavigationLink { InboxSettingsScreen() } label: { Label("Inbox", systemImage: "tray") }
                     NavigationLink { WritingScreen() } label: { Label("Writing", systemImage: "pencil") }
                     NavigationLink { VoiceScreen() } label: { Label("Voice and media", systemImage: "waveform") }
                     NavigationLink { AppearanceScreen() } label: {
@@ -157,18 +158,7 @@ private struct AppearanceScreen: View {
         Form {
             Section {
                 ForEach(Appearance.allCases) { choice in
-                    Button { appearance = choice } label: {
-                        HStack {
-                            Text(choice.title).foregroundStyle(choice == appearance ? Theme.action : Theme.label)
-                            Spacer()
-                            if choice == appearance {
-                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.action).accessibilityHidden(true)
-                            }
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(choice == appearance ? .isSelected : [])
+                    ChoiceRow(title: choice.title, isSelected: choice == appearance) { appearance = choice }
                 }
             } header: {
                 Text("Theme")

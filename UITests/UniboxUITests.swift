@@ -143,6 +143,21 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(chat("Studio Nord").waitForNonExistence(timeout: 5))
         app.buttons["Undo"].tap()
         XCTAssertTrue(chat("Studio Nord").waitForExistence(timeout: 10))
+
+        func button(_ start: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
+        app.buttons["Settings"].tap()
+        button("Inbox").tap()
+        button("Swipe actions").tap()
+        XCTAssertTrue(button("Swipe left, first action, Archive").waitForExistence(timeout: 5))
+        capture("swipe-settings")
+        button("Swipe left, second action, Mute").tap()
+        XCTAssertTrue(app.buttons["Favourite"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Archive"].exists)
+        capture("swipe-picker")
+        app.buttons["Favourite"].tap()
+        XCTAssertTrue(button("Swipe left, second action, Favourite").waitForExistence(timeout: 5))
+        app.buttons["Restore defaults"].tap()
+        XCTAssertTrue(button("Swipe left, second action, Mute").waitForExistence(timeout: 5))
     }
 
     func testAppIcon() {

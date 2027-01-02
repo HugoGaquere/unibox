@@ -61,6 +61,8 @@ App
 - Pip name, and an icon in layers that follows the system's clear and tinted styles
 
 ### Built, not tested yet
+- Choose what swiping a chat to the left or right does, in Settings → Inbox
+- Videos are sent without the place where they were taken, like photos
 - Reply with a voice message: start a reply, then tap the microphone
 
 ---
@@ -154,8 +156,8 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
   Apps: [Beeper](https://help.beeper.com/en_US/ios/how-to-translate-a-message-on-beeper-ios), [Instagram](https://about.instagram.com/blog/announcements/new-instagram-dm-update-2025), [Telegram](https://telegram.org/blog/reactions-spoilers-translations) · Value: medium · Effort: small · Feasibility: limited (Apple's on-device [Translation framework](https://developer.apple.com/documentation/translation) requires iOS 17.4+ for the system sheet and iOS 18+ for inline translation).
 - [ ] **Rich link previews** — Show website title, summary, and thumbnail cards for shared URLs, with a privacy toggle to turn previews off.
   Apps: [Telegram](https://telegram.org/blog/reply-revolution), [Element X](https://github.com/element-hq/element-x-ios/pull/6526), WhatsApp, Messenger, Instagram · Value: medium · Effort: small · Feasibility: yes (local `LPMetadataProvider` or homeserver URL preview API; `mautrix-whatsapp` also handles previews).
-- [ ] **HD / Original quality upload toggle, and no location in videos** — Choose between fast compressed photos/videos and full quality, and remove the GPS location from videos before uploading. Photos are already sent without it.
-  Apps: [WhatsApp](https://faq.whatsapp.com/759301289012856), [Messenger](https://about.fb.com/news/2024/04/hd-photos-shared-albums-and-more-on-messenger/), [Element X](https://github.com/element-hq/element-x-ios/pull/6381) · Value: medium · Effort: small · Feasibility: yes (client-side compression and `AVMetadataItemFilter.forSharing()`; respect bridge file caps: 25 MB on Instagram/unencrypted Messenger, 100 MB on encrypted Messenger, 2 GB on WhatsApp).
+- [ ] **HD / Original quality upload toggle** — Choose between fast compressed photos/videos and full quality. The GPS location must stay out of both.
+  Apps: [WhatsApp](https://faq.whatsapp.com/759301289012856), [Messenger](https://about.fb.com/news/2024/04/hd-photos-shared-albums-and-more-on-messenger/), [Element X](https://github.com/element-hq/element-x-ios/pull/6381) · Value: medium · Effort: small · Feasibility: yes (client-side compression; respect bridge file caps: 25 MB on Instagram/unencrypted Messenger, 100 MB on encrypted Messenger, 2 GB on WhatsApp).
 - [ ] **Photo crop and markup before sending** — Crop, draw, highlight, or label an image inside the send preview before uploading it.
   Apps: [Element X](https://github.com/element-hq/element-x-ios/pull/6616), WhatsApp, Apple Messages, Signal, Telegram · Value: medium · Effort: small · Feasibility: yes (Apple `PencilKit` and native crop UI on iOS 17).
 - [ ] **Static location sharing** — Share a map pin of your current or chosen location, and open received pins in Apple Maps or Google Maps.
@@ -195,8 +197,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Personalising and iOS integration
 
-- [ ] **Customizable inbox swipe gestures** — Choose what Swipe Left and Swipe Right do on inbox rows (Mark Read/Unread, Archive, Mute, Pin, Snooze, Low Priority, Remind Me). Today the actions are fixed: read on one side, archive and mute on the other.
-  Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-app-settings), Telegram · Value: high · Effort: small · Feasibility: yes.
 - [ ] **iOS Share Extension (share into Pip)** — Share links, photos, and files from Safari, Photos, or any app straight into one or several Pip chats.
   Apps: [Element X](https://github.com/element-hq/element-x-ios/pull/6620), WhatsApp, Telegram, Beeper · Value: high · Effort: medium · Feasibility: limited (requires a Share Extension target and an App Group entitlement to share the Matrix session, which needs a paid Apple Developer account; free personal profiles strip App Groups).
 - [ ] **Inbox density and composer preferences** — Switch between compact and detailed inbox rows, toggle colored network icons, disable GIF autoplay, and choose whether the Return key sends or inserts a newline.
@@ -213,13 +213,12 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 ## Next
 
 The features to add first, ordered by daily payoff per unit of effort. All of them work without push notifications or
-a paid Apple certificate. They come from the original top ten, whose other five are built.
+a paid Apple certificate. They come from the original top ten, whose other six are built.
 
-1. **Customizable inbox swipe gestures** — Turns the inbox into a fast one-thumb triage workflow for mark unread, archive, mute, and low priority.
-2. **Low Priority inbox** — Small effort; permanently keeps noisy groups out of the main inbox while preserving `@mentions`.
-3. **On-device voice message transcription** — High daily value in quiet places using Apple's local speech recognition, with no server or paid API.
-4. **Incognito mode (read without sending read receipts)** — Small effort via `matrix-rust-sdk` private read receipts; lets you read calmly without triggering "Seen" until you reply.
-5. **Snooze a chat** — Delivers Beeper's signature inbox-zero workflow using local iOS notifications, no push entitlement required.
+1. **Low Priority inbox** — Small effort; permanently keeps noisy groups out of the main inbox while preserving `@mentions`.
+2. **On-device voice message transcription** — High daily value in quiet places using Apple's local speech recognition, with no server or paid API.
+3. **Incognito mode (read without sending read receipts)** — Small effort via `matrix-rust-sdk` private read receipts; lets you read calmly without triggering "Seen" until you reply.
+4. **Snooze a chat** — Delivers Beeper's signature inbox-zero workflow using local iOS notifications, no push entitlement required.
 
 *(If you settle on a paid Apple Developer certificate, **iOS Share Extension** and **Smart notification modes / Rich notifications** jump straight to the top alongside these.)*
 

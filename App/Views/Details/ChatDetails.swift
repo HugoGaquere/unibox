@@ -293,7 +293,7 @@ struct MuteScreen: View {
 
     private func choice(_ title: String, _ value: Bool, _ chat: Chat) -> some View {
         let isSelected = (pending ?? chat.isMuted) == value
-        return Button {
+        return ChoiceRow(title: title, isSelected: isSelected) {
             guard !isSelected else { return }
             pending = value
             couldNotSave = false
@@ -301,15 +301,6 @@ struct MuteScreen: View {
                 couldNotSave = await !inbox.setMuted(chat, value)
                 pending = nil
             }
-        } label: {
-            HStack {
-                Text(title).foregroundStyle(isSelected ? Theme.action : Theme.label)
-                Spacer()
-                if isSelected { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.action).accessibilityHidden(true) }
-            }
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -70,6 +70,8 @@ struct Attachment: Identifiable {
         export.outputURL = output
         export.outputFileType = .mp4
         export.shouldOptimizeForNetworkUse = true
+        // Leaves out where the video was taken. Photos lose it when they are drawn again.
+        export.metadataItemFilter = .forSharing()
         await export.export()
         guard export.status == .completed else { throw export.error ?? unreadable }
 

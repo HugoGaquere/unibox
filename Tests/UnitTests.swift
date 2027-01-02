@@ -196,6 +196,28 @@ final class UnitTests: XCTestCase {
         XCTAssertGreaterThan(video.size, 0)
     }
 
+    func testVideosDontSayWhereTheyWereTaken() async throws {
+        func locations(in url: URL) async throws -> [AVMetadataItem] {
+            try await AVURLAsset(url: url).load(.metadata).filter { $0.identifier?.rawValue.localizedCaseInsensitiveContains("location") == true
+                || $0.commonKey == .commonKeyLocation }
+        }
+        let source = try XCTUnwrap(Bundle(for: UnitTests.self).url(forResource: "video", withExtension: "mp4"))
+        let place = AVMutableMetadataItem()
+        place.identifier = .quickTimeMetadataLocationISO6709
+        place.dataType = kCMMetadataDataType_QuickTimeMetadataLocation_ISO6709 as String
+        place.value = "+48.8577+002.2950/" as NSString
+        let export = try XCTUnwrap(AVAssetExportSession(asset: AVURLAsset(url: source), presetName: AVAssetExportPresetPassthrough))
+        let located = temporaryFile("located.mov")
+        export.outputURL = located
+        export.outputFileType = .mov
+        export.metadata = [place]
+        await export.export()
+        let before = try await locations(in: located)
+        XCTAssertFalse(before.isEmpty)
+        let after = try await locations(in: Attachment.video(located).url)
+        XCTAssertTrue(after.isEmpty)
+    }
+
     /// Each bridge files its announcement under its own name.
     func testFeaturesAreFoundWhateverTheBridgeIsCalled() throws {
         let json = #"""
@@ -435,6 +457,22 @@ final class UnitTests: XCTestCase {
         draft.removeBrokenMentions(before: "Hi @Anna")
         XCTAssertEqual(draft.text, "Hi ")
         XCTAssertTrue(draft.mentions.isEmpty)
+    }
+
+    // MARK: - Swipes
+
+    func testSwipeActionsAreRemembered() {
+        var swipes = SwipeActions.standard
+        XCTAssertEqual(SwipeActions(rawValue: swipes.rawValue), swipes)
+        swipes.left.set(.first, to: nil)
+        XCTAssertEqual(swipes.left.actions, [.mute])
+        swipes.left.set(.second, to: .favourite)
+        swipes.left.allowsFullSwipe = true
+        XCTAssertEqual(swipes.left.actions, [.mute, .favourite])
+        XCTAssertEqual(SwipeActions(rawValue: swipes.rawValue), swipes)
+        // From a newer version, or damaged.
+        XCTAssertEqual(SwipeActions(rawValue: "snooze,read,full;none,none,button")?.right.actions, [.read])
+        XCTAssertNil(SwipeActions(rawValue: "read"))
     }
 
     // MARK: - Pictures
