@@ -8,6 +8,7 @@ struct MessageRow: View {
     @Environment(\.mediaLoader) private var loader
     @Environment(Transcripts.self) private var transcripts
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isOpening = false
 
     /// Each network allows one reaction per person, so picking another replaces it.
@@ -36,17 +37,23 @@ struct MessageRow: View {
             .padding(.vertical, 14)
         case .message(let message, let startsRun, let endsRun):
             if case .event(let text) = message.content {
-                Text(text)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 8)
+                VStack(spacing: 0) {
+                    Text(text)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 40)
+                        .padding(.vertical, 8)
+                    readers(message).padding(.trailing, 17)
+                }
             } else if case .bridgeNotice(let text) = message.content {
-                WarningCard(title: "Message from the \(conversation.chat.network.title) bridge", detail: text)
-                    .padding(.horizontal, 17)
-                    .padding(.top, 12)
+                VStack(spacing: 0) {
+                    WarningCard(title: "Message from the \(conversation.chat.network.title) bridge", detail: text)
+                    readers(message)
+                }
+                .padding(.horizontal, 17)
+                .padding(.top, 12)
             } else if let selection = conversation.selection {
                 selectable(message, isSelected: selection.contains(message.id)) { messageRow(message, startsRun: startsRun, endsRun: endsRun) }
             } else {
@@ -80,6 +87,16 @@ struct MessageRow: View {
     private var isGroup: Bool { !conversation.chat.isDirect }
 
     private func messageRow(_ message: Message, startsRun: Bool, endsRun: Bool) -> some View {
+        VStack(spacing: 0) {
+            bubbleRow(message, startsRun: startsRun, endsRun: endsRun)
+            // Under your own messages the photos follow the time.
+            if !message.isOwn { readers(message) }
+        }
+        .padding(.horizontal, 17)
+        .padding(.top, startsRun ? 12 : 3)
+    }
+
+    private func bubbleRow(_ message: Message, startsRun: Bool, endsRun: Bool) -> some View {
         HStack(alignment: .bottom, spacing: 8) {
             if message.isOwn {
                 Spacer(minLength: 0)
@@ -94,15 +111,14 @@ struct MessageRow: View {
                 }
                 CornerLayout(isMirrored: message.isOwn) {
                     bubble(message)
-                    if !message.reactions.isEmpty { reactions(message) }
+                    if !message.reactions.isEmpty { reactions(message).transition(landing) }
                 }
+                .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.35), value: message.reactions)
                 status(message)
             }
             .containerRelativeWidth(typeSize.isAccessibilitySize ? 0.95 : 0.8, alignment: message.isOwn ? .trailing : .leading)
             if !message.isOwn { Spacer(minLength: 0) }
         }
-        .padding(.horizontal, 17)
-        .padding(.top, startsRun ? 12 : 3)
     }
 
     // MARK: - Bubble
@@ -118,7 +134,7 @@ struct MessageRow: View {
             .contextMenu { actions(message) }
             // Simultaneous, so that links in the text open without waiting for a second tap.
             .simultaneousGesture(TapGesture(count: 2).onEnded { react(to: message) }, including: canDoubleTap(message) ? .all : .subviews)
-            .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls || message.post != nil))
+            .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls || message.post != nil || message.previewedLink != nil))
             .accessibilityActions {
                 if conversation.canReply(to: message) {
                     Button("Reply to \(message.isOwn ? "yourself" : message.senderName.firstWord)") { overlays.reply(to: message) }
@@ -136,13 +152,32 @@ struct MessageRow: View {
         Task { await conversation.toggleReaction(quickReactions.doubleTap, on: message) }
     }
 
+    /// A reaction picked in the menu. It lands once the menu is out of the way.
+    private func react(_ emoji: String, to message: Message) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            await conversation.toggleReaction(emoji, on: message)
+        }
+    }
+
+    /// A new reaction comes down onto the bubble.
+    private var landing: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(insertion: .modifier(active: Landing(progress: 0), identity: Landing(progress: 1)),
+                           removal: .scale(scale: 0.5).combined(with: .opacity))
+    }
+
     @ViewBuilder private func bubbleContent(_ message: Message) -> some View {
         switch message.content {
         case .text where message.post != nil:
             if let post = message.post { SharedPostCard(post: post) }
         case .text(let text):
-            filled(message) {
-                Text(text).tint(message.isOwn ? Theme.onAction : Theme.action)
+            if let link = message.previewedLink, !conversation.isRequest {
+                WithLinkPreview(link: link, attached: message.attachedPreview, alignment: message.isOwn ? .trailing : .leading,
+                                mayLoad: conversation.mayLoadLinkPreviews) { textBubble(text, of: message) }
+            } else {
+                textBubble(text, of: message)
             }
         case .image(let media, let aspectRatio, _) where message.post != nil:
             if let post = message.post {
@@ -229,6 +264,12 @@ struct MessageRow: View {
         }
     }
 
+    private func textBubble(_ text: AttributedString, of message: Message) -> some View {
+        filled(message) {
+            Text(text).tint(message.isOwn ? Theme.onAction : Theme.action)
+        }
+    }
+
     private func playerSource(_ message: Message) -> VoicePlayer.Source {
         let chat = conversation.chat
         let sender = message.isOwn ? "You" : message.senderName.firstWord
@@ -280,17 +321,23 @@ struct MessageRow: View {
 
     private func filled(_ message: Message, isMuted: Bool = false, @ViewBuilder content: () -> some View) -> some View {
         let isBlue = message.isOwn && !isMuted
-        return VStack(alignment: .leading, spacing: 7) {
+        let text = VStack(alignment: .leading, spacing: 7, content: content)
+        return Group {
             if let quote = message.quote {
-                QuoteView(author: quote.author ?? "Reply", excerpt: quote.excerpt ?? "Loading message…",
-                          accent: isBlue ? Theme.onAction : Theme.action, text: isBlue ? Theme.onAction : Theme.label)
+                // The quote's box comes closer to the edges than text does, so that their corners run parallel.
+                QuotedLayout {
+                    QuoteBox(author: quote.author ?? "Reply", excerpt: quote.excerpt ?? "Loading message…", isBlue: isBlue)
+                    text.padding(.horizontal, 9)
+                }
+                .padding(.horizontal, 6)
+                .padding(.top, 6)
+            } else {
+                text.padding(.horizontal, 15).padding(.top, 10)
             }
-            content()
         }
         .font(.body)
         .foregroundStyle(isBlue ? Theme.onAction : isMuted ? Theme.secondary : Theme.label)
-        .padding(.horizontal, 15)
-        .padding(.vertical, 10)
+        .padding(.bottom, 10)
         .background(isBlue ? Theme.action : Theme.incoming, in: .rect(cornerRadius: 21))
     }
 
@@ -315,6 +362,7 @@ struct MessageRow: View {
                 .accessibilityLabel("\(reaction.key), \(reaction.count)")
                 .accessibilityHint("Shows who reacted")
                 .accessibilityAddTraits(reaction.isMine ? .isSelected : [])
+                .transition(landing)
             }
         }
     }
@@ -330,8 +378,26 @@ struct MessageRow: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
             }
-        } else if let text = statusText(message) {
-            Text(text).font(.caption).foregroundStyle(Theme.secondary).padding(.horizontal, 6)
+        } else {
+            let text = statusText(message)
+            let showsReaders = message.isOwn && !message.readers.isEmpty
+            if text != nil || showsReaders {
+                HStack(spacing: 6) {
+                    if let text { Text(text).font(.caption).foregroundStyle(Theme.secondary) }
+                    if showsReaders { ReaderPhotos(message: message, conversation: conversation) { overlays.readers = message } }
+                }
+                .padding(.leading, 6)
+                .padding(.trailing, showsReaders ? 0 : 6)
+            }
+        }
+    }
+
+    /// Who has read up to this message, at the edge of the screen.
+    @ViewBuilder private func readers(_ message: Message) -> some View {
+        if !message.readers.isEmpty {
+            ReaderPhotos(message: message, conversation: conversation) { overlays.readers = message }
+                .padding(.top, 4)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
@@ -340,9 +406,9 @@ struct MessageRow: View {
         var state: String?
         if message.sendState == .sending {
             state = "Sending…"
-        } else if let readAt = message.readAt {
+        } else if let readAt = message.readAt, !isGroup {
             state = "Read \(readAt.formatted(date: .omitted, time: .shortened))"
-        } else if message.isOwn, message.id == conversation.latestRowId, message.content != .deleted {
+        } else if message.isOwn, message.readers.isEmpty, message.id == conversation.latestRowId, message.content != .deleted {
             // The server accepted it. Bridges don't tell us when the other network delivers it.
             state = "Sent to server \(message.date.formatted(date: .omitted, time: .shortened))"
         }
@@ -357,13 +423,15 @@ struct MessageRow: View {
             if conversation.canReact(to: message) {
                 ControlGroup {
                     ForEach(quickReactions.favourites, id: \.self) { emoji in
-                        Button { Task { await conversation.toggleReaction(emoji, on: message) } } label: {
+                        Button { react(emoji, to: message) } label: {
                             Label { Text(emoji) } icon: { Image(uiImage: Self.image(of: emoji)) }
                         }
                     }
                     Button("More reactions", systemImage: "plus") { overlays.reactions = .pick(message) }
                 }
                 .controlGroupStyle(.palette)
+                // Otherwise the menu stays open, over the reaction.
+                .menuActionDismissBehavior(.enabled)
             }
             if conversation.canReply(to: message) {
                 Button("Reply", systemImage: "arrowshape.turn.up.left") { overlays.reply(to: message) }
@@ -416,6 +484,14 @@ struct MessageRow: View {
         parts.append(message.content == .deleted ? "Message deleted" : message.plainText)
         parts.append(message.date.formatted(date: .omitted, time: .shortened))
         return parts.joined(separator: ", ")
+    }
+}
+
+private struct Landing: ViewModifier {
+    let progress: CGFloat
+
+    func body(content: Content) -> some View {
+        content.scaleEffect(2.4 - 1.4 * progress).offset(y: (progress - 1) * 18).opacity(progress)
     }
 }
 

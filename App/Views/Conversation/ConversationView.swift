@@ -73,7 +73,7 @@ struct ConversationView: View {
         .onChange(of: player.isPlaying) { _, isPlaying in if isPlaying { overlays.reels.pause(keepsSound: true) } }
         .onChange(of: overlays.reels.isPlaying) { _, isPlaying in if isPlaying, player.isPlaying { player.togglePlayback() } }
         .onDisappear { overlays.reels.stop() }
-        .onChange(of: conversation.draft.mode) { _, mode in if mode != .new { isWriting = true } }
+        .onChange(of: conversation.draft.mode.target) { _, target in if target != nil { isWriting = true } }
         .onChange(of: overlays.writingRequests) { isWriting = true }
         .sensoryFeedback(.error, trigger: failedCount) { old, new in new > old }
         .onChange(of: failedCount) { old, new in

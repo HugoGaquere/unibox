@@ -100,6 +100,7 @@ extension Conversation {
                         mimetype: attachment.mimeType, size: UInt64(attachment.size), thumbnailInfo: nil, thumbnailSource: nil))
                 }
                 self.draft.finishReply()
+                await self.saveDraft()
                 try await handle.join()
                 // The SDK keeps its own copy until the upload succeeds.
                 attachment.delete()
@@ -118,6 +119,7 @@ extension Conversation {
                 audioInfo: AudioInfo(duration: recording.duration, size: UInt64(size), mimetype: recording.mimeType),
                 waveform: recording.waveform)
             self.draft.finishReply()
+            await self.saveDraft()
             try await handle.join()
         }
     }
@@ -148,7 +150,7 @@ extension Conversation {
     /// True once the message you are replying to is gone.
     var isReplyTargetDeleted: Bool {
         guard case .reply(let target) = draft.mode else { return false }
-        return messages.contains { $0.eventId == target.eventId && $0.content == .deleted }
+        return target.content == .deleted || messages.contains { $0.eventId == target.eventId && $0.content == .deleted }
     }
 
     func toggleReaction(_ key: String, on message: Message) async {

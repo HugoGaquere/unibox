@@ -12,6 +12,8 @@ final class ConversationOverlays {
     /// A video or file to show in the system viewer.
     var file: URL?
     var reactions: ReactionSheet?
+    /// The message whose readers are listed.
+    var readers: Message?
     var forwarding: Forwarding?
     /// The languages voice messages can be transcribed from.
     var showsLanguages = false
@@ -79,6 +81,7 @@ struct OverlayPresenter: ViewModifier {
                 ForwardSheet(forwarding: forwarding, inbox: inbox, source: conversation.chat) { conversation.selection = nil }
             }
             .sheet(isPresented: $overlays.showsLanguages) { SpokenLanguageSheet() }
+            .sheet(item: $overlays.readers) { ReadersSheet(conversation: conversation, inbox: inbox, message: $0) }
             .sheet(item: $overlays.reactions) { sheet in
                 switch sheet {
                 case .pick(let message):

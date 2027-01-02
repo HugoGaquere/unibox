@@ -32,11 +32,13 @@ struct RemoteFile: Hashable {
     let mimeType: String
 }
 
-/// Loads pictures and keeps recent ones in memory. The SDK keeps its own copy on disk.
+/// Loads pictures and link previews, and keeps recent ones in memory. The SDK keeps its own copy of pictures on disk.
 final class MediaLoader: @unchecked Sendable {
     private let client: Client
     private let cache = NSCache<NSString, UIImage>()
     private let loading = OSAllocatedUnfairLock<[String: Task<UIImage?, Never>]>(initialState: [:])
+    /// Nil for pages without one.
+    private let previews = OSAllocatedUnfairLock<[URL: LinkPreview?]>(initialState: [:])
 
     init(client: Client) {
         self.client = client
@@ -87,6 +89,18 @@ final class MediaLoader: @unchecked Sendable {
             kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: size * 2,
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+    }
+
+    func cachedPreview(of link: URL) -> LinkPreview? { previews.withLock { $0[link] ?? nil } }
+
+    /// What the server finds on a page. It fetches the page itself, and remembers it for a while.
+    func preview(of link: URL) async -> LinkPreview? {
+        if let known = previews.withLock({ $0[link] }) { return known }
+        // An error may be a lost connection, so another time may work.
+        guard let answer = try? await client.getUrlPreview(url: link.absoluteString, ts: nil) else { return nil }
+        let preview = LinkPreview(json: answer)
+        previews.withLock { $0[link] = .some(preview) }
+        return preview
     }
 
     /// Downloads a file, once, and returns where it is on this iPhone.

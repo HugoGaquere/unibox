@@ -404,7 +404,7 @@ Future only. Suppress the Settings row and permission request until push works. 
 
 ### Swipe to reply
 
-Drag towards trailing edge 56 pt, reveal arrowshape.turn.up.left, give one light haptic, release to focus a quote. Reverse to cancel. Let edge Back win. VO “Reply to Nina”. Hide if replies are unavailable. Remove reply preserves text.
+Drag towards trailing edge 56 pt, the message follows the finger, reveal arrowshape.turn.up.left, give one light haptic, release to focus a quote. Reverse to cancel. Let edge Back win. VO “Reply to Nina”. Hide if replies are unavailable. Remove reply preserves text.
 
 <table>
 <tr>
@@ -514,7 +514,7 @@ Tap Transcribe then Continue for native permission. Use only a supported local r
 
 ### Incognito mode (read without sending read receipts)
 
-Settings → Privacy sets the default. More toggles this chat only. Change opens overrides. Use private receipts to clear unread, including manual Mark read. Replying may imply a read on every network. VO “Incognito on for Maya. Replying can mark messages as read.”
+Settings → Privacy sets the default. More toggles this chat only. Long press a chat → Open in Incognito makes only that visit private. Change opens overrides. Use private receipts to clear unread, including manual Mark read. Replying may imply a read on every network. VO “Incognito on for Maya. Replying can mark messages as read.”
 
 <table>
 <tr>
@@ -1075,7 +1075,7 @@ Hold text → Translate. Use Apple’s sheet on iOS 17.4–17.x, inline on 18+, 
 
 ### Rich link previews
 
-Writing → Link previews starts off. Require consent before fetching metadata. Never fetch for requests or locked chats. Prefer attached metadata. The switch controls Pip fetching only, a bridge may add its own preview. Close removes the draft card and keeps the URL. Failure leaves plain text. Display actual destination host, confirm before external navigation. VO “Open example.org, link”.
+Writing → Link previews starts on: the Matrix server fetches the metadata, so the website never sees the iPhone. Never fetch for requests, locked chats or in Incognito. Prefer attached metadata. The switch hides every preview. Close removes the draft card and keeps the URL. Failure leaves plain text. Display actual destination host, confirm before external navigation. VO “Open example.org, link”.
 
 <table>
 <tr>

@@ -109,9 +109,17 @@ struct ReactionPeople: View {
 // MARK: - Settings
 
 struct WritingScreen: View {
+    @AppStorage(LinkPreview.key) private var showsLinkPreviews = true
+
     var body: some View {
         Form {
             NavigationLink("Quick reactions") { QuickReactionsScreen() }
+            Section {
+                Toggle("Link previews", isOn: $showsLinkPreviews).tint(.green)
+            } footer: {
+                Text("Your server looks at the page, so the website doesn't see your iPhone. Pip doesn't ask it to in Incognito.")
+                    .foregroundStyle(Theme.secondary)
+            }
         }
         .navigationTitle("Writing")
         .navigationBarTitleDisplayMode(.inline)

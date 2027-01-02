@@ -13,6 +13,7 @@ struct UniboxApp: App {
                 .environment(model.player)
                 .environment(model.transcripts)
                 .environment(model.router)
+                .background(TouchObserving())
                 .onAppear { appearance.apply() }
                 .onChange(of: appearance) { _, appearance in appearance.apply() }
                 .task { await model.start() }

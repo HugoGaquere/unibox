@@ -7,7 +7,7 @@ How each one looks and behaves: [design/FEATURES.md](design/FEATURES.md).
 The pull request that builds a feature also lists it here. It counts as working once the automatic tests pass and
 it has been tried on an iPhone.
 
-### Working (version 0.2.27)
+### Working (version 0.2.39)
 
 Inbox
 - Live list of chats from WhatsApp, Instagram and Messenger, filtered by network
@@ -15,6 +15,9 @@ Inbox
 - Favourites, mute and archive, with Undo after archiving
 - Swipe a chat to mark it as read or unread, mute it or archive it
 - `Draft:` shown for unfinished messages, and who is typing
+- Low Priority: keep a noisy chat out of the inbox until someone mentions you or replies to you
+- Snooze a chat until later today, tomorrow, next Monday or any other time, with a notification planned on the iPhone.
+  Then it comes back at the top of the inbox
 - Invitations to accept or decline
 - Message requests from people you aren't connected with: accept, hide, or answer in the network's own app. The inbox only
   mentions them when one is waiting; hidden ones are in the filter menu
@@ -29,6 +32,8 @@ Conversations
 - Line above new messages, and a button to jump to the latest one
 - Sending, sent, failed and read states, with Retry
 - Typing indicators
+- Incognito: read without read receipts, in every chat or only in some. Replying can still mark messages as read
+- Quick messages from one person sit close together
 - Messages from the bridges shown as notices
 - Cards for what only the network's own app can show, with a button to open it there
 - Chat details: members, mute, favourite, and the photos, files and links shared in the chat
@@ -48,7 +53,10 @@ Photos, files and voice
 - Files a network would refuse are stopped before sending, with the reason
 - Photo viewer with zoom, swipe down to close, share and save to Photos
 - Open videos and files inside the app
+- Watch shared Instagram Reels in the chat: a tap plays or pauses them, and they pause when you scroll away. When only a
+  preview or a link arrives, "Open in Instagram"
 - Record a voice message hands-free, and listen to it before sending
+- Read voice messages as text. The iPhone transcribes them itself, in a language you can choose, without sending audio anywhere
 - Voice messages at 1×, 1.5× or 2×, with a waveform you can drag, a small player in the inbox, and Raise to Listen
 
 App
@@ -65,13 +73,15 @@ App
 - Choose what swiping a chat to the left or right does, in Settings → Inbox
 - Videos are sent without the place where they were taken, like photos
 - Reply with a voice message: start a reply, then tap the microphone
-- Watch shared Instagram Reels in the chat: a tap plays or pauses them, and they pause when you scroll away. When only a
-  preview or a link arrives, "Open in Instagram"
-- Low Priority: keep a noisy chat out of the inbox until someone mentions you or replies to you
-- Snooze a chat until later today, tomorrow, next Monday or any other time, with a notification planned on the iPhone.
-  Then it comes back at the top of the inbox
-- Incognito: read without read receipts, in every chat or only in some. Replying can still mark messages as read
-- Read voice messages as text. The iPhone transcribes them itself, in a language you can choose, without sending audio anywhere
+- Link previews: the page's picture, title and summary under a message with a link. Your server looks at the page, so the
+  website doesn't see your iPhone. Off in Incognito, and in Settings → Writing if you don't want them
+- Open in Incognito: touch and hold a chat in the inbox to read it privately this once
+- A message follows your finger when you swipe to reply, then springs back
+- Choosing a reaction in the long-press menu closes the menu, and the reaction lands on the message
+- Who has seen a message: small photos under the last one each person has read, and a tap lists everyone. WhatsApp only
+  tells for your own messages
+- Drafts remember the message they answer, also before you have written anything
+- A quoted message has a box of its own, in a deeper shade of its bubble
 
 ---
 
@@ -156,8 +166,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
   Apps: [WhatsApp](https://blog.whatsapp.com/making-voice-messages-better), Telegram, Signal, Element X · Value: medium · Effort: small · Feasibility: yes.
 - [ ] **On-device message translation** — Long-press any foreign-language message to translate it locally without sending private chats to a cloud translation API.
   Apps: [Beeper](https://help.beeper.com/en_US/ios/how-to-translate-a-message-on-beeper-ios), [Instagram](https://about.instagram.com/blog/announcements/new-instagram-dm-update-2025), [Telegram](https://telegram.org/blog/reactions-spoilers-translations) · Value: medium · Effort: small · Feasibility: limited (Apple's on-device [Translation framework](https://developer.apple.com/documentation/translation) requires iOS 17.4+ for the system sheet and iOS 18+ for inline translation).
-- [ ] **Rich link previews** — Show website title, summary, and thumbnail cards for shared URLs, with a privacy toggle to turn previews off.
-  Apps: [Telegram](https://telegram.org/blog/reply-revolution), [Element X](https://github.com/element-hq/element-x-ios/pull/6526), WhatsApp, Messenger, Instagram · Value: medium · Effort: small · Feasibility: yes (local `LPMetadataProvider` or homeserver URL preview API; `mautrix-whatsapp` also handles previews).
 - [ ] **HD / Original quality upload toggle** — Choose between fast compressed photos/videos and full quality. The GPS location must stay out of both.
   Apps: [WhatsApp](https://faq.whatsapp.com/759301289012856), [Messenger](https://about.fb.com/news/2024/04/hd-photos-shared-albums-and-more-on-messenger/), [Element X](https://github.com/element-hq/element-x-ios/pull/6381) · Value: medium · Effort: small · Feasibility: yes (client-side compression; respect bridge file caps: 25 MB on Instagram/unencrypted Messenger, 100 MB on encrypted Messenger, 2 GB on WhatsApp).
 - [ ] **Photo crop and markup before sending** — Crop, draw, highlight, or label an image inside the send preview before uploading it.
@@ -212,15 +220,9 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ## Next
 
-The features to add first, ordered by daily payoff per unit of effort. All of them work without push notifications or
-a paid Apple certificate. They come from the original top ten, whose other six are built.
+The original top ten is built. Pick what comes next from **Later**.
 
-1. **Low Priority inbox** — Small effort; permanently keeps noisy groups out of the main inbox while preserving `@mentions`.
-2. **On-device voice message transcription** — High daily value in quiet places using Apple's local speech recognition, with no server or paid API.
-3. **Incognito mode (read without sending read receipts)** — Small effort via `matrix-rust-sdk` private read receipts; lets you read calmly without triggering "Seen" until you reply.
-4. **Snooze a chat** — Delivers Beeper's signature inbox-zero workflow using local iOS notifications, no push entitlement required.
-
-*(If you settle on a paid Apple Developer certificate, **iOS Share Extension** and **Smart notification modes / Rich notifications** jump straight to the top alongside these.)*
+*(If you settle on a paid Apple Developer certificate, **iOS Share Extension** and **Smart notification modes / Rich notifications** jump straight to the top.)*
 
 ---
 

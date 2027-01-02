@@ -11,7 +11,7 @@ struct ChatRow: View {
     @State private var typing: [String] = []
 
     var body: some View {
-        Button { router.open(.chat(chat.id)) } label: {
+        Button { TouchObserver.ifTapped { router.open(.chat(chat.id)) } } label: {
             Group {
                 if typeSize.isAccessibilitySize { largeLayout } else { standardLayout }
             }
@@ -32,6 +32,14 @@ struct ChatRow: View {
         .swipeActions(edge: .leading, allowsFullSwipe: swipes.right.allowsFullSwipe) { swipe(swipes.right.actions) }
         .swipeActions(edge: .trailing, allowsFullSwipe: swipes.left.allowsFullSwipe) { swipe(swipes.left.actions) }
         .contextMenu {
+            if !chat.isBridgeChat, !(inbox.settings.incognitoChoice(for: chat.id) ?? inbox.settings.isIncognito) {
+                Button("Open in Incognito", systemImage: "eye.slash") {
+                    inbox.settings.visitPrivately(chat.id)
+                    router.open(.chat(chat.id))
+                }
+                .tint(Theme.label)
+                Divider()
+            }
             ForEach(ChatAction.allCases) { ChatActionButton(action: $0, chat: chat, inbox: inbox, router: router) }.tint(Theme.label)
         }
     }
@@ -112,7 +120,7 @@ struct ChatRow: View {
 
     private var preview: some View {
         Group {
-            if let draft = chat.draft, !draft.isEmpty {
+            if let draft = chat.draft {
                 Text("Draft: ").foregroundStyle(Theme.destructive) + Text(draft)
             } else if !typing.isEmpty {
                 Text(typingText(typing, isDirect: chat.isDirect)).foregroundStyle(Theme.action)

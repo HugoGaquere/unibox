@@ -11,6 +11,14 @@ final class MessageDraft {
         case edit(Message)
 
         var isEdit: Bool { if case .edit = self { true } else { false } }
+        /// What the message box is about, whatever becomes known of that message meanwhile.
+        var target: String? {
+            switch self {
+            case .new: nil
+            case .reply(let message): "reply \(message.eventId ?? message.id)"
+            case .edit(let message): "edit \(message.id)"
+            }
+        }
     }
 
     /// A draft on its way out.
@@ -25,12 +33,17 @@ final class MessageDraft {
     private(set) var mentions: [Mention] = []
     private(set) var mode = Mode.new
     /// What the message box held before an edit started.
-    @ObservationIgnored private var beforeEdit: (text: String, mentions: [Mention]) = ("", [])
+    @ObservationIgnored private var beforeEdit: (text: String, mentions: [Mention], mode: Mode) = ("", [], .new)
 
     private var trimmedText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     var isBlank: Bool { trimmedText.isEmpty }
     /// What to keep for later. An unfinished edit isn't.
     var textToSave: String { mode.isEdit ? beforeEdit.text : text }
+
+    /// The message to remember as being answered.
+    var replyToSave: String? {
+        if case .reply(let message) = mode.isEdit ? beforeEdit.mode : mode { message.eventId } else { nil }
+    }
 
     func reply(to message: Message) {
         endEdit()
@@ -38,20 +51,28 @@ final class MessageDraft {
     }
 
     func edit(_ message: Message) {
-        if !mode.isEdit { beforeEdit = (text, mentions) }
+        if !mode.isEdit { beforeEdit = (text, mentions, mode) }
         mode = .edit(message)
         mentions = message.mentions
         text = message.plainText
     }
 
+    /// What the answered message says, once that is known. Nothing happens when the reply is over by then.
+    func fillReply(with message: Message) {
+        func filled(_ mode: Mode) -> Mode {
+            if case .reply(let current) = mode, current.eventId == message.eventId { .reply(message) } else { mode }
+        }
+        mode = filled(mode)
+        beforeEdit.mode = filled(beforeEdit.mode)
+    }
+
     /// Stops replying, or brings back what was there before an edit.
     func cancelMode() {
-        endEdit()
-        mode = .new
+        if mode.isEdit { endEdit() } else { mode = .new }
     }
 
     private func endEdit() {
-        if mode.isEdit { (text, mentions) = beforeEdit }
+        if mode.isEdit { (text, mentions, mode) = beforeEdit }
     }
 
     /// Empties the message box, and returns what was in it.

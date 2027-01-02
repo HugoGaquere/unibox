@@ -38,6 +38,13 @@ struct Message: Identifiable, Equatable {
         var id: String { key }
     }
 
+    /// Someone whose latest read message this is.
+    struct Reader: Equatable, Identifiable {
+        let id: String
+        /// When they read it. Not every network tells.
+        var date: Date?
+    }
+
     let id: String
     var reference: EventOrTransactionId
     var senderId: String
@@ -51,19 +58,25 @@ struct Message: Identifiable, Equatable {
     var html: String?
     /// Set when this is a Reel, post or story shared from Instagram or Facebook.
     var post: SharedPost?
+    /// What the bridge sent along about the first link in the text.
+    var attachedPreview: LinkPreview?
     /// The people named in the text.
     var mentions: [Mention] = []
     var quote: Quote?
     var reactions: [Reaction] = []
     var isEdited = false
     var sendState: SendState = .received
-    var readAt: Date?
+    /// The others who have read up to here and not further, the first one first. WhatsApp only tells for your own messages.
+    var readers: [Reader] = []
     var isEditable = false
     var canBeRepliedTo = false
 
     var eventId: String? {
         if case .eventId(let id) = reference { id } else { nil }
     }
+
+    /// When someone last read your own message.
+    var readAt: Date? { isOwn ? readers.compactMap(\.date).max() : nil }
 
     /// Names a voice message for the player and its transcript. The event's own ID stays the same when the chat is opened
     /// again, so the bubble still knows that it is playing.
@@ -137,6 +150,10 @@ extension Message {
                     Mention(userId: link.id, name: link.text.hasPrefix("@") ? String(link.text.dropFirst()) : link.text)
                 }
                 content = .text(Self.linked(message.body, mentions: mentions))
+                if let link = previewedLink {
+                    let previews = LinkPreview.attached(to: event.lazyProvider.debugInfo().originalJson)
+                    attachedPreview = previews[link.absoluteString] ?? previews.first { message.body.contains($0.key) && URL(string: $0.key) == link }?.value
+                }
             default:
                 content = .text(Self.linked(message.body))
             }
@@ -170,10 +187,18 @@ extension Message {
             case .sendingFailed(_, let isRecoverable): sendState = isRecoverable ? .sending : .failed
             case .sent, .none: sendState = .sent
             }
-            readAt = event.readReceipts
-                .filter { $0.key != ownUserId && !Network.isBridgeBot($0.key, for: ownUserId) }
-                .compactMap(\.value.timestamp).max().map(Date.init(matrixTimestamp:))
         }
+        // Whoever wrote a message has read it, which goes without saying.
+        readers = event.readReceipts
+            .filter { $0.key != ownUserId && $0.key != event.sender && !Network.isBridgeBot($0.key, for: ownUserId) }
+            .map { Reader(id: $0.key, date: $0.value.timestamp.map(Date.init(matrixTimestamp:))) }
+            .sorted { ($0.date ?? .distantPast, $0.id) < ($1.date ?? .distantPast, $1.id) }
+    }
+
+    /// Stands for a message of which only the ID is known.
+    static func unloaded(_ eventId: String, text: String) -> Message {
+        Message(id: eventId, reference: .eventId(eventId: eventId), senderId: "", senderName: "Reply", isOwn: false,
+                date: .distantPast, content: .text(AttributedString(text)), plainText: text)
     }
 
     private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
@@ -194,6 +219,9 @@ extension Message {
         guard case .text(let text) = content else { return [] }
         return text.runs.compactMap { $0.link }.filter { $0.scheme == "https" || $0.scheme == "http" }
     }
+
+    /// The link to show a preview of. Shared posts have a card of their own.
+    var previewedLink: URL? { post == nil ? links.first : nil }
 
     /// The link behind a person's name, which opens their details.
     static let personScheme = "pip-person"
