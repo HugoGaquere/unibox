@@ -97,6 +97,8 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Asked for after trying Pip
 
+**All five go into the next release on `main`, together with link previews and "Open in Incognito".** Don't merge that build without them.
+
 - [ ] **The message moves when you swipe to reply** — It follows the finger, then springs back.
 - [ ] **Reactions close the menu** — Choosing one in the long-press menu closes it, and the reaction lands on the message with a small animation.
 - [ ] **Who has seen a message** — Small round photos under the last message each person has read, in direct chats and groups.
