@@ -4,83 +4,76 @@ How each one looks and behaves: [design/FEATURES.md](design/FEATURES.md).
 
 ## Implemented
 
-The pull request that builds a feature also moves it here. It counts as working once the automatic tests pass and
+The pull request that builds a feature also lists it here. It counts as working once the automatic tests pass and
 it has been tried on an iPhone.
 
-### Working (version 0.1.1)
-- Sign in to your own Matrix server, and stay signed in
-- Live list of chats from WhatsApp, Instagram and Messenger
-- Filter by network, and search chats by name
-
-### Built, still being tested ([PR 4](https://github.com/HugoGaquere/unibox/pull/4))
+### Working (version 0.2.27)
 
 Inbox
+- Live list of chats from WhatsApp, Instagram and Messenger, filtered by network
 - Unread chats above recent ones, with unread counts
 - Favourites, mute and archive, with Undo after archiving
-- Mark a chat as read or unread
-- `Draft:` shown for unfinished messages
+- Swipe a chat to mark it as read or unread, mute it or archive it
+- `Draft:` shown for unfinished messages, and who is typing
 - Invitations to accept or decline
+- Message requests from people you aren't connected with: accept, hide, or answer in the network's own app
+- Start a new chat, by phone number or by name
+
+Search
+- Find chats by name
+- Search inside messages, and open a result where it was written
 
 Conversations
 - Read messages and load the whole history while scrolling
-- Write text, with drafts kept for each chat
-- Reply, react, edit and delete, within the limits of each network
-- See photos full screen, with zoom
-- Sending, sent, failed and read states, with Retry
 - Line above new messages, and a button to jump to the latest one
+- Sending, sent, failed and read states, with Retry
+- Typing indicators
 - Messages from the bridges shown as notices
+- Cards for what only the network's own app can show, with a button to open it there
+- Chat details: members, mute, favourite, and the photos, files and links shared in the chat
 
-App
-- Settings with each network, its bridge chat, and sign out
-- Light and dark mode, large text and VoiceOver labels
-- Pip name and icon
+Writing
+- Write text, with drafts kept for each chat
+- Reply, edit and delete, within the limits of each network
+- Swipe a message to the right to reply
+- Double-tap to react, five quick reactions you can choose, any other emoji, and the list of who reacted
+- `@Mentions` in groups, with suggestions while typing
+- Forward one or several messages to other chats, on any network
+- The character limit of each network shown while writing
 
-### Built, still being tested ([PR 5](https://github.com/HugoGaquere/unibox/pull/5))
+Photos, files and voice
 - Send photos, videos and files, with a preview and captions where the network allows them
 - Take a photo and send it
 - Files a network would refuse are stopped before sending, with the reason
-- Play voice messages, and record your own with a preview before sending
-- Open videos and files inside the app
-
-### Built, still being tested ([PR 6](https://github.com/HugoGaquere/unibox/pull/6))
-- Search inside messages, and open a result where it was written
-- Warning when a bridge reports that its network stopped working, with the steps to reconnect
-- Typing indicators in the inbox and in conversations
-
-### Built, still being tested ([PR 7](https://github.com/HugoGaquere/unibox/pull/7))
-
-Look
-- Liquid Glass on iOS 26 and later, with a message box of three glass shapes that follows the keyboard
-- App icon in layers, which follows the system's clear and tinted styles
-- Settings with your account, appearance (light, dark or system) and storage, where downloaded media can be cleared
-
-Chats
-- Start a new chat, by phone number or by name
-- Chat details: members, mute, favourite, and the photos, files and links shared in the chat
-- Message requests from people you aren't connected with: accept, hide, or answer in the network's own app
-- Cards for what only the network's own app can show, with a button to open it there
-- The character limit of each network shown while writing
-- What each network allows is remembered, so chats also work right without a connection
-- `@Mentions` in groups, with suggestions while typing
-
-Messages
-- Swipe a message to the right to reply
-- Double-tap to react, five quick reactions you can choose, any other emoji, and the list of who reacted
-- Voice messages at 1×, 1.5× or 2×, with a waveform you can drag, a small player in the inbox, and Raise to Listen
-- Forward one or several messages to other chats, on any network
 - Photo viewer with zoom, swipe down to close, share and save to Photos
+- Open videos and files inside the app
+- Record a voice message hands-free, and listen to it before sending
+- Voice messages at 1×, 1.5× or 2×, with a waveform you can drag, a small player in the inbox, and Raise to Listen
+
+App
+- Sign in to your own Matrix server, and stay signed in
+- Warning when a bridge reports that its network stopped working, with the steps to reconnect
+- What each network allows is remembered, so chats also work right without a connection
+- Settings with your account, each network and its bridge chat, appearance (light, dark or system) and storage,
+  where downloaded media can be cleared
+- Liquid Glass on iOS 26 and later, with a message box of three glass shapes that follows the keyboard
+- Light and dark mode, large text and VoiceOver labels
+- Pip name, and an icon in layers that follows the system's clear and tinted styles
+
+### Built, not tested yet
+- Reply with a voice message: start a reply, then tap the microphone
 
 ---
 
-## First version: still to build
+## On hold
 
-- [ ] Notifications (on hold)
+- [ ] Notifications
 
 ---
 
 ## Later
 
-This list covers what a personal unified iPhone messenger needs after the first version is stable. Pip connects WhatsApp, Instagram, and Facebook Messenger through a self-hosted Matrix homeserver and mautrix bridges ([mautrix-whatsapp](https://github.com/mautrix/whatsapp/blob/main/pkg/connector/capabilities.go), [mautrix-meta](https://github.com/mautrix/meta/blob/main/pkg/connector/capabilities.go), [mautrix-instagram](https://github.com/mautrix/meta/blob/main/pkg/igconnector/capabilities.go)) using [matrix-rust-components-swift](https://github.com/element-hq/matrix-rust-components-swift) on iOS 17+.
+This list covers what a personal unified iPhone messenger needs beyond the first stable version. Pip connects WhatsApp, Instagram, and Facebook Messenger through a self-hosted Matrix homeserver and mautrix bridges ([mautrix-whatsapp](https://github.com/mautrix/whatsapp/blob/main/pkg/connector/capabilities.go), [mautrix-meta](https://github.com/mautrix/meta/blob/main/pkg/connector/capabilities.go), [mautrix-instagram](https://github.com/mautrix/meta/blob/main/pkg/igconnector/capabilities.go)) using [matrix-rust-components-swift](https://github.com/element-hq/matrix-rust-components-swift) on iOS 17+.
 
 Each item in **Later** has:
 - **Value** (`high`, `medium`, `low`): payoff for one person using Pip daily on one iPhone.
@@ -112,8 +105,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
   Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/send-later-getting-started-guide), [Apple Messages](https://support.apple.com/guide/iphone/iph5ae9a7be6/ios), [Telegram](https://telegram.org/blog/scheduled-reminders-themes), [Instagram](https://about.instagram.com/blog/announcements/new-instagram-dm-update-2025) · Value: high · Effort: medium · Feasibility: needs server work (iOS cannot guarantee background sends when closed; requires Matrix delayed events [MSC4140](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/room/delayed_events.rs) on a supporting homeserver or a small self-hosted scheduler service).
 - [ ] **Text formatting toolbar and Markdown** — Style text with bold, italic, strikethrough, inline code, code blocks, and blockquotes via Markdown or the text-selection menu.
   Apps: [Signal](https://support.signal.org/hc/en-us/articles/6325622209178-Text-Formatting), [Apple Messages](https://support.apple.com/guide/iphone/format-text-and-animate-messages-iphe5c5af4d4/ios), WhatsApp, Telegram · Value: medium · Effort: small · Feasibility: yes (`mautrix-whatsapp`, `mautrix-meta`, and `mautrix-instagram` all support these formats).
-- [ ] **Reply with a voice message** — Record and send a voice note attached directly as a reply to a specific message.
-  Apps: [Element X](https://github.com/element-hq/element-x-ios/pull/6307), WhatsApp, Telegram · Value: medium · Effort: small · Feasibility: yes.
 - [ ] **Partial text quoting** — Highlight a single sentence inside a long message and quote only that excerpt in your reply.
   Apps: [Telegram](https://telegram.org/blog/reply-revolution) · Value: medium · Effort: small · Feasibility: limited (client can insert a Markdown blockquote inside a normal reply; bridges do not carry native partial-quote metadata).
 - [ ] **Interactive polls** — Create and vote in polls directly inside group chats without switching to the native app.
@@ -157,14 +148,14 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
   Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/voice-transcriptions), [WhatsApp](https://faq.whatsapp.com/241617298315321), [Apple Messages](https://support.apple.com/guide/iphone/use-audio-messages-iph2e42d3117/ios), [Telegram](https://telegram.org/blog/topics-in-groups-collectible-usernames) · Value: high · Effort: medium · Feasibility: yes (Apple's on-device [SFSpeechRecognizer](https://developer.apple.com/documentation/speech/sfspeechrecognizer) with `requiresOnDeviceRecognition = true`, or a bundled on-device Whisper model; no server or paid entitlement needed).
 - [ ] **Multi-photo album grouping and carousel viewer** — Group consecutive photos from the same sender into a tidy grid bubble, with a smooth full-screen swipe viewer and optional auto-save to Photos.
   Apps: [Messenger](https://about.fb.com/news/2024/04/hd-photos-shared-albums-and-more-on-messenger/), [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-app-settings), WhatsApp, Telegram · Value: high · Effort: medium · Feasibility: yes (client-side grouping of adjacent media timeline items).
-- [ ] **Lockable hands-free voice recording with pause and preview** — Slide up to lock recording without holding the button, pause and resume mid-recording, and play back your draft before sending.
+- [ ] **Pause and resume a voice recording** — Pause in the middle of a voice message and continue it. Recording hands-free and listening before sending already work.
   Apps: [WhatsApp](https://blog.whatsapp.com/making-voice-messages-better), Telegram, Signal, Element X · Value: medium · Effort: small · Feasibility: yes.
 - [ ] **On-device message translation** — Long-press any foreign-language message to translate it locally without sending private chats to a cloud translation API.
   Apps: [Beeper](https://help.beeper.com/en_US/ios/how-to-translate-a-message-on-beeper-ios), [Instagram](https://about.instagram.com/blog/announcements/new-instagram-dm-update-2025), [Telegram](https://telegram.org/blog/reactions-spoilers-translations) · Value: medium · Effort: small · Feasibility: limited (Apple's on-device [Translation framework](https://developer.apple.com/documentation/translation) requires iOS 17.4+ for the system sheet and iOS 18+ for inline translation).
 - [ ] **Rich link previews** — Show website title, summary, and thumbnail cards for shared URLs, with a privacy toggle to turn previews off.
   Apps: [Telegram](https://telegram.org/blog/reply-revolution), [Element X](https://github.com/element-hq/element-x-ios/pull/6526), WhatsApp, Messenger, Instagram · Value: medium · Effort: small · Feasibility: yes (local `LPMetadataProvider` or homeserver URL preview API; `mautrix-whatsapp` also handles previews).
-- [ ] **HD / Original quality upload toggle and EXIF location stripping** — Choose between fast compressed photos/videos and full quality, and strip GPS location metadata from photos before uploading.
-  Apps: [WhatsApp](https://faq.whatsapp.com/759301289012856), [Messenger](https://about.fb.com/news/2024/04/hd-photos-shared-albums-and-more-on-messenger/), [Element X](https://github.com/element-hq/element-x-ios/pull/6381) · Value: medium · Effort: small · Feasibility: yes (client-side compression and ImageIO metadata stripping; respect bridge file caps: 25 MB on Instagram/unencrypted Messenger, 100 MB on encrypted Messenger, 2 GB on WhatsApp).
+- [ ] **HD / Original quality upload toggle, and no location in videos** — Choose between fast compressed photos/videos and full quality, and remove the GPS location from videos before uploading. Photos are already sent without it.
+  Apps: [WhatsApp](https://faq.whatsapp.com/759301289012856), [Messenger](https://about.fb.com/news/2024/04/hd-photos-shared-albums-and-more-on-messenger/), [Element X](https://github.com/element-hq/element-x-ios/pull/6381) · Value: medium · Effort: small · Feasibility: yes (client-side compression and `AVMetadataItemFilter.forSharing()`; respect bridge file caps: 25 MB on Instagram/unencrypted Messenger, 100 MB on encrypted Messenger, 2 GB on WhatsApp).
 - [ ] **Photo crop and markup before sending** — Crop, draw, highlight, or label an image inside the send preview before uploading it.
   Apps: [Element X](https://github.com/element-hq/element-x-ios/pull/6616), WhatsApp, Apple Messages, Signal, Telegram · Value: medium · Effort: small · Feasibility: yes (Apple `PencilKit` and native crop UI on iOS 17).
 - [ ] **Static location sharing** — Share a map pin of your current or chosen location, and open received pins in Apple Maps or Google Maps.
@@ -204,7 +195,7 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Personalising and iOS integration
 
-- [ ] **Customizable inbox swipe gestures** — Configure Swipe Left and Swipe Right on inbox rows to trigger your preferred actions (Mark Read/Unread, Archive, Mute, Pin, Snooze, Low Priority, Remind Me).
+- [ ] **Customizable inbox swipe gestures** — Choose what Swipe Left and Swipe Right do on inbox rows (Mark Read/Unread, Archive, Mute, Pin, Snooze, Low Priority, Remind Me). Today the actions are fixed: read on one side, archive and mute on the other.
   Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-app-settings), Telegram · Value: high · Effort: small · Feasibility: yes.
 - [ ] **iOS Share Extension (share into Pip)** — Share links, photos, and files from Safari, Photos, or any app straight into one or several Pip chats.
   Apps: [Element X](https://github.com/element-hq/element-x-ios/pull/6620), WhatsApp, Telegram, Beeper · Value: high · Effort: medium · Feasibility: limited (requires a Share Extension target and an App Group entitlement to share the Matrix session, which needs a paid Apple Developer account; free personal profiles strip App Groups).
@@ -219,20 +210,16 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ---
 
-## Top ten
+## Next
 
-The ten features to add first once v1 is stable, ordered by daily payoff per unit of effort (all ten work even without APNs or a paid Apple certificate):
+The features to add first, ordered by daily payoff per unit of effort. All of them work without push notifications or
+a paid Apple certificate. They come from the original top ten, whose other five are built.
 
-1. **Swipe to reply** — Tiny effort and constant daily use; matches muscle memory from every major messenger.
-2. **Quick reaction bar and double-tap to react** — Small effort that removes friction from the most common low-effort response.
-3. **Customizable inbox swipe gestures** — Turns the inbox into a fast one-thumb triage workflow for mark unread, archive, mute, and low priority.
-4. **Low Priority inbox** — Small effort using Matrix's built-in `m.lowpriority` tag; permanently keeps noisy groups out of the main inbox while preserving `@mentions`.
-5. **Voice playback speed, waveform scrubbing, and Raise to Listen** — Small client-only win that makes long WhatsApp and Instagram voice notes pleasant to handle.
-6. **On-device voice message transcription** — High daily value in quiet places using Apple's local speech recognition, with no server or paid API.
-7. **Incognito mode (read without sending read receipts)** — Small effort via `matrix-rust-sdk` private read receipts; lets you read calmly without triggering "Seen" until you reply.
-8. **Forward messages (single and multi-select)** — Small effort and a real unified-inbox payoff: move a photo or link from WhatsApp directly to Messenger or Instagram.
-9. **Shared media, links, and files browser** — Backed by `matrix-rust-sdk` timeline filtering; saves endless scrolling when hunting for a past photo, PDF, or link.
-10. **Snooze a chat** — Delivers Beeper's signature inbox-zero workflow using local iOS notifications, no push entitlement required.
+1. **Customizable inbox swipe gestures** — Turns the inbox into a fast one-thumb triage workflow for mark unread, archive, mute, and low priority.
+2. **Low Priority inbox** — Small effort; permanently keeps noisy groups out of the main inbox while preserving `@mentions`.
+3. **On-device voice message transcription** — High daily value in quiet places using Apple's local speech recognition, with no server or paid API.
+4. **Incognito mode (read without sending read receipts)** — Small effort via `matrix-rust-sdk` private read receipts; lets you read calmly without triggering "Seen" until you reply.
+5. **Snooze a chat** — Delivers Beeper's signature inbox-zero workflow using local iOS notifications, no push entitlement required.
 
 *(If you settle on a paid Apple Developer certificate, **iOS Share Extension** and **Smart notification modes / Rich notifications** jump straight to the top alongside these.)*
 
