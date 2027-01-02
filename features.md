@@ -47,6 +47,12 @@ App
 - Warning when a bridge reports that its network stopped working, with the steps to reconnect
 - Typing indicators in the inbox and in conversations
 
+### Built, still being tested ([PR 8](https://github.com/HugoGaquere/unibox/pull/8))
+- Forward one or several messages to other chats, on any network
+- Photo viewer with zoom, swipe down to close, share and save to Photos
+- App icon in layers, which follows the system's clear and tinted styles
+- What each network allows is remembered, so chats also work right without a connection
+
 ### Built, still being tested ([PR 7](https://github.com/HugoGaquere/unibox/pull/7))
 
 Look
@@ -104,8 +110,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Writing and replying
 
-- [ ] **Forward messages (single and multi-select)** — Select one or several messages or media items and forward them to one or more chats across any connected network.
-  Apps: [Beeper](https://help.beeper.com/en_US/quick-references/how-to-forward-a-message-in-beeper), [Element X](https://github.com/element-hq/element-x-ios/pull/6383), WhatsApp, Telegram · Value: high · Effort: small · Feasibility: yes (re-sends content to target rooms; `mautrix-whatsapp` also supports MSC4553 forward metadata).
 - [ ] **Send Later (scheduled messages)** — Compose a message now and schedule it to send automatically at a future date and time so you do not wake people up or forget a follow-up.
   Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/send-later-getting-started-guide), [Apple Messages](https://support.apple.com/guide/iphone/iph5ae9a7be6/ios), [Telegram](https://telegram.org/blog/scheduled-reminders-themes), [Instagram](https://about.instagram.com/blog/announcements/new-instagram-dm-update-2025) · Value: high · Effort: medium · Feasibility: needs server work (iOS cannot guarantee background sends when closed; requires Matrix delayed events [MSC4140](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/room/delayed_events.rs) on a supporting homeserver or a small self-hosted scheduler service).
 - [ ] **Text formatting toolbar and Markdown** — Style text with bold, italic, strikethrough, inline code, code blocks, and blockquotes via Markdown or the text-selection menu.

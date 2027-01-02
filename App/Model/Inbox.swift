@@ -188,6 +188,11 @@ final class Inbox {
         return try await Conversation(chat: chat, room: room, bridges: bridges, filter: .onlyMessage(types: types))
     }
 
+    /// A chat to send copies to, without showing it.
+    func openTarget(_ chat: Chat) async throws -> Conversation {
+        try await Conversation(chat: chat, room: roomList.room(roomId: chat.id), bridges: bridges)
+    }
+
     func toggleRead(_ chat: Chat) async {
         await perform(chat) { room in
             if chat.isUnread {

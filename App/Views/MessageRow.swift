@@ -10,6 +10,7 @@ struct MessageRow: View {
     @Binding var openedFile: URL?
     @Binding var reactionSheet: ReactionSheet?
     let onReply: (Message) -> Void
+    let onForward: (Message) -> Void
     /// Opens the chat in the network's own app.
     let onOpenApp: () -> Void
     @Environment(\.mediaLoader) private var loader
@@ -53,10 +54,32 @@ struct MessageRow: View {
                 WarningCard(title: "Message from the \(conversation.chat.network.title) bridge", detail: text)
                     .padding(.horizontal, 17)
                     .padding(.top, 12)
+            } else if let selection = conversation.selection {
+                selectable(message, isSelected: selection.contains(message.id)) { messageRow(message, startsRun: startsRun, endsRun: endsRun) }
             } else {
                 messageRow(message, startsRun: startsRun, endsRun: endsRun)
             }
         }
+    }
+
+    /// The message with a circle to tick. Its own buttons and links rest meanwhile.
+    private func selectable(_ message: Message, isSelected: Bool, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 0) {
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(isSelected ? Theme.onAction : Theme.secondary, Theme.action)
+                .opacity(message.canBeForwarded ? 1 : 0)
+                .padding(.leading, 16)
+            content().allowsHitTesting(false)
+        }
+        .contentShape(.rect)
+        .onTapGesture {
+            guard message.canBeForwarded else { return }
+            if isSelected { conversation.selection?.remove(message.id) } else { conversation.selection?.insert(message.id) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenDescription(message))
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
     private var line: some View { Rectangle().fill(Theme.action.opacity(0.3)).frame(height: 1) }
@@ -327,6 +350,10 @@ struct MessageRow: View {
         }
         if case .text = message.content {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
+        }
+        if message.canBeForwarded, !conversation.isRequest {
+            Button("Forward", systemImage: "arrowshape.turn.up.right") { onForward(message) }
+            Button("Select messages", systemImage: "checkmark.circle") { conversation.selection = [message.id] }
         }
         if conversation.canEdit(message) {
             Button("Edit", systemImage: "pencil") { conversation.edit(message) }

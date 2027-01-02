@@ -192,6 +192,33 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(photo.isHittable)
     }
 
+    func testForward() throws {
+        try launch()
+        chat("Alice Martin").tap()
+        let message = text(containing: "Still up for a hike on Sunday?")
+        XCTAssertTrue(message.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 1)
+        message.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Select messages"].waitForExistence(timeout: 5))
+        app.buttons["Select messages"].tap()
+        XCTAssertTrue(app.buttons["Forward 1 message"].waitForExistence(timeout: 5))
+        text(containing: "Absolutely. Where to?").tap()
+        XCTAssertTrue(app.buttons["Forward 2 messages"].waitForExistence(timeout: 5))
+        capture("select-messages")
+        app.buttons["Forward 2 messages"].tap()
+        XCTAssertTrue(app.navigationBars["Forward to"].waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lea Petit'")).firstMatch.tap()
+        capture("forward-to")
+        app.buttons["Review · 1 chat"].tap()
+        XCTAssertTrue(app.buttons["Forward to 1 chat"].waitForExistence(timeout: 5))
+        capture("forward-review")
+        app.buttons["Forward to 1 chat"].tap()
+        XCTAssertTrue(text(containing: "Sent to server").waitForExistence(timeout: 30))
+        capture("forward-sent")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["composer"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testSwipeToReplyAndReactions() throws {
         try launch()
         chat("Alice Martin").tap()

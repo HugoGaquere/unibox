@@ -186,6 +186,39 @@ final class ServerTests: XCTestCase {
         for account in [account, samAccount] { await account.signOut() }
     }
 
+    func testForwarding() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let studio = try await open("Studio Nord", in: inbox)
+        try await wait("messages to forward") { self.messages(studio).count { $0.canBeForwarded } >= 4 }
+        XCTAssertFalse(messages(studio).contains { $0.content.kind == "unsupported" && $0.canBeForwarded })
+        let samAccount = try await signIn("sam")
+        let samInbox = try await Inbox(account: samAccount)
+        await samInbox.resume()
+        let his = try await open("Demo", in: samInbox)
+
+        let chosen = Array(messages(studio).filter(\.canBeForwarded).suffix(3))
+        XCTAssertEqual(chosen.map(\.content.kind), ["voice", "file", "text"])
+        let sam = try XCTUnwrap(inbox.forwardTargets.first { $0.name == "Sam" })
+        let forwarding = Forwarding(messages: chosen, source: studio, inbox: inbox)
+        await forwarding.send(to: [sam])
+        XCTAssertEqual(forwarding.progress, [sam.id: .sent])
+        try await wait("copies received, in order") { self.messages(his).suffix(3).map(\.content.kind) == ["voice", "file", "text"] }
+        XCTAssertEqual(messages(his).last?.plainText, chosen.last?.plainText)
+        // Sending again does nothing for a chat that has everything.
+        let count = messages(his).count
+        await forwarding.send(to: [sam])
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(messages(his).count, count)
+        // The copy of a voice message still plays.
+        guard case .voice(let voice, _, _) = messages(his).suffix(3).first?.content else { return XCTFail("Wrong content") }
+        _ = try await MediaLoader(client: samAccount.client).playable(voice)
+
+        for inbox in [inbox, samInbox] { await inbox.close() }
+        for account in [account, samAccount] { await account.signOut() }
+    }
+
     func testNetworkTroubleAndRecovery() async throws {
         let account = try await signIn()
         let inbox = try await Inbox(account: account)

@@ -34,6 +34,11 @@ final class BridgeInfo {
         }
     }
 
+    /// What a chat's network allows.
+    func rules(for chat: Chat) -> ChatRules {
+        ChatRules(isBridged: chat.network != .matrix && !chat.isBridgeChat, features: features[chat.id])
+    }
+
     /// Returns once everything that had changed before this call is known, or couldn't be fetched.
     func update() async {
         let previous = latestUpdate

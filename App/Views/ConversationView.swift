@@ -46,9 +46,15 @@ struct ConversationScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.conversation)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(conversation?.selection != nil)
         .modifier(LegacyBarBackground())
         .toolbar {
-            if let chat = inbox.chat(chatId) ?? conversation?.chat {
+            if let conversation, let selection = conversation.selection {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close", systemImage: "xmark") { conversation.selection = nil }.tint(Theme.label)
+                }
+                ToolbarItem(placement: .principal) { Text("\(selection.count) selected").font(.headline) }
+            } else if let chat = inbox.chat(chatId) ?? conversation?.chat {
                 if #available(iOS 26, *) {
                     ToolbarItem(placement: .principal) { header(chat) }.sharedBackgroundVisibility(.hidden)
                 } else {
@@ -161,6 +167,7 @@ private struct ConversationView: View {
     @Environment(\.mediaLoader) private var loader
     @State private var openedFile: URL?
     @State private var reactionSheet: ReactionSheet?
+    @State private var forwarding: Forwarding?
     @Environment(VoicePlayer.self) private var player
     @FocusState private var isWriting: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -189,7 +196,7 @@ private struct ConversationView: View {
                 .overlay(alignment: .bottomTrailing) { latestButton }
                 .modifier(EdgeBar(edge: .top) { warning })
                 .modifier(EdgeBar(edge: .bottom) {
-                    bottomBar.padding(.bottom, Self.gap(aboveEdge: screen.safeAreaInsets.bottom))
+                    Group { if conversation.selection == nil { bottomBar } else { forwardButton } }.padding(.bottom, Self.gap(aboveEdge: screen.safeAreaInsets.bottom))
                 })
         }
         .task {
@@ -242,6 +249,11 @@ private struct ConversationView: View {
         }
         .fullScreenCover(item: $openedPhoto) { ImageViewer(photo: $0) }
         .quickLookPreview($openedFile)
+        .onChange(of: conversation.selection == nil) { _, isOver in if !isOver { isWriting = false } }
+        .sheet(item: $forwarding) { forwarding in
+            ForwardSheet(forwarding: forwarding, inbox: inbox, source: chat) { conversation.selection = nil }
+                .environment(router)
+        }
         .sheet(item: $reactionSheet) { sheet in
             switch sheet {
             case .pick(let message):
@@ -267,12 +279,14 @@ private struct ConversationView: View {
             } onReachOldest: {
                 Task { await conversation.loadHistory() }
             } canReply: { row in
-                row.message.map { conversation.canReply(to: $0) } ?? false
+                conversation.selection == nil && row.message.map { conversation.canReply(to: $0) } ?? false
             } onReply: { row in
                 if let message = row.message { reply(to: message) }
             } rowView: { row in
                 MessageRow(row: row, conversation: conversation, messageToDelete: $messageToDelete, openedPhoto: $openedPhoto,
-                           openedFile: $openedFile, reactionSheet: $reactionSheet, onReply: reply) { router.openApp(of: chat.network, contactId: chat.contactId) }
+                           openedFile: $openedFile, reactionSheet: $reactionSheet, onReply: reply, onForward: { message in
+                    forwarding = Forwarding(messages: [message], source: conversation, inbox: inbox)
+                }) { router.openApp(of: chat.network, contactId: chat.contactId) }
                     .environment(player)
                     // Table cells don't inherit the environment, and they are reused for other rows.
                     .environment(\.mediaLoader, loader)
@@ -330,6 +344,16 @@ private struct ConversationView: View {
                          isWriting: $isWriting, onSend: showLatest)
             }
         }
+        .padding(.horizontal, 16)
+    }
+
+    private var forwardButton: some View {
+        let count = conversation.selectedMessages.count
+        return Button { forwarding = Forwarding(messages: conversation.selectedMessages, source: conversation, inbox: inbox) } label: {
+            PrimaryLabel(title: count == 1 ? "Forward 1 message" : "Forward \(count) messages")
+        }
+        .primaryAction()
+        .disabled(count == 0)
         .padding(.horizontal, 16)
     }
 

@@ -12,8 +12,6 @@ struct InboxView: View {
     @State private var showsNewChat = false
     /// True once connecting takes long enough to mention.
     @State private var isSlowToConnect = false
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// More unread chats than this move behind "See all", so Recent stays in reach.
     private static let unreadPreview = 4
@@ -109,7 +107,7 @@ struct InboxView: View {
         .modifier(UndoBar())
         .modifier(EdgeBar(edge: .top, background: Theme.canvas) {
             VStack(spacing: 4) {
-                filterBar
+                NetworkFilter(networks: inbox.networks, selection: $network)
                 MiniPlayer { router.open($0) }.padding(.horizontal, 16).padding(.bottom, 6)
             }
         })
@@ -138,7 +136,7 @@ struct InboxView: View {
         SearchResults(text: search.trimmingCharacters(in: .whitespaces), chats: searchResults, network: network, inbox: inbox,
                       onOpen: { router.open($0) }, onClear: { search = "" })
             .background(Theme.canvas)
-            .modifier(EdgeBar(edge: .top, background: Theme.canvas) { filterBar })
+            .modifier(EdgeBar(edge: .top, background: Theme.canvas) { NetworkFilter(networks: inbox.networks, selection: $network) })
     }
 
     private func rows(_ chats: [Chat]) -> some View {
@@ -230,46 +228,6 @@ struct InboxView: View {
 
     private var newChatButton: some View {
         Button("New chat", systemImage: "square.and.pencil") { showsNewChat = true }.tint(Theme.action)
-    }
-
-    @ViewBuilder private var filterBar: some View {
-        if inbox.networks.count > 1 {
-            if typeSize.isAccessibilitySize {
-                Picker("Network", selection: $network) {
-                    Text("All networks").tag(Network?.none)
-                    ForEach(inbox.networks) { Text($0.title).tag(Network?.some($0)) }
-                }
-                .pickerStyle(.menu)
-                .padding(.vertical, 4)
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        chip("All", value: nil)
-                        ForEach(inbox.networks) { chip($0.title, value: $0) }
-                    }
-                    .padding(.horizontal, 20)
-                }
-                .scrollIndicators(.hidden)
-            }
-        }
-    }
-
-    private func chip(_ title: String, value: Network?) -> some View {
-        let isSelected = network == value
-        return Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { network = value }
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
-                .frame(minHeight: 34)
-                .foregroundStyle(isSelected ? Theme.canvas : Theme.label)
-                .background(isSelected ? Theme.label : Theme.incoming, in: .capsule)
-                .frame(minHeight: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder private func emptyState(isEmpty: Bool) -> some View {

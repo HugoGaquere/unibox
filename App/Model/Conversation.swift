@@ -18,9 +18,9 @@ final class Conversation {
     let chat: Chat
     private(set) var rows: [ConversationRow] = []
     private(set) var hasLoaded = false
-    var rules: ChatRules {
-        ChatRules(isBridged: chat.network != .matrix && !chat.isBridgeChat, features: bridges.features[chat.id])
-    }
+    var rules: ChatRules { bridges.rules(for: chat) }
+    /// The messages picked to forward, or nil when none are being picked.
+    var selection: Set<String>?
     var draft = ""
     /// People named in the draft.
     private(set) var mentions: [Mention] = []
@@ -44,6 +44,8 @@ final class Conversation {
     private(set) var hasAllHistory = false
     @ObservationIgnored private var isLoadingNewer = false
     @ObservationIgnored private var hasReachedLatest = false
+    /// True once the messages known on this iPhone are in `rows`.
+    @ObservationIgnored private var hasReceivedRows = false
     @ObservationIgnored private var requestedQuotes: Set<String> = []
     /// What the message box held before an edit started.
     @ObservationIgnored private var draftBeforeEdit = ""
@@ -412,6 +414,50 @@ final class Conversation {
         }
     }
 
+    // MARK: - Forwarding
+
+    /// Oldest first.
+    var selectedMessages: [Message] { messages.filter { selection?.contains($0.id) == true } }
+
+    /// The messages as they can be sent again. Files stay on the server, so nothing is uploaded twice.
+    func copies(of messages: [Message]) async throws -> [RoomMessageEventContentWithoutRelation] {
+        var copies: [RoomMessageEventContentWithoutRelation] = []
+        for message in messages {
+            guard let eventId = message.eventId else { continue }
+            let event = try await timeline.getEventTimelineItemByEventId(eventId: eventId)
+            guard case .msgLike(let content) = event.content, case .message(let original) = content.kind else {
+                throw ActionError("This message can't be forwarded.")
+            }
+            if case .text(let text) = original.msgType, !message.mentions.isEmpty {
+                // The people it names aren't in the other chat.
+                copies.append(try messageEventContentNew(msgtype: .text(content: TextMessageContent(body: text.body, formatted: nil))))
+            } else {
+                copies.append(try messageEventContentNew(msgtype: original.msgType))
+            }
+        }
+        return copies
+    }
+
+    /// Sends and waits until the server has it.
+    func deliver(_ content: RoomMessageEventContentWithoutRelation) async -> Forwarding.Progress {
+        for _ in 0..<100 where !hasReceivedRows { try? await Task.sleep(for: .milliseconds(50)) }
+        let latest = messages.last?.id
+        do { _ = try await timeline.send(msg: content) } catch { return .failed }
+        let deadline = Date.now.addingTimeInterval(30)
+        while Date.now < deadline {
+            let start = messages.lastIndex { $0.id == latest }.map { $0 + 1 } ?? 0
+            if let sent = messages[start...].last(where: \.isOwn) {
+                if sent.sendState == .sent, sent.eventId != nil { return .sent }
+                if sent.sendState == .failed {
+                    await discard(sent)
+                    return .failed
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return .unconfirmed
+    }
+
     // MARK: - Drafts
 
     private func restoreDraft() async {
@@ -439,6 +485,7 @@ final class Conversation {
                 guard let self else { return }
                 for diff in batch { self.items.apply(ListChange(diff, ownUserId: ownUserId)) }
                 self.rows = ConversationRow.rows(from: self.items)
+                self.hasReceivedRows = true
                 self.loadMissingQuotes()
             }
         }
