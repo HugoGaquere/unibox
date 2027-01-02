@@ -95,6 +95,14 @@ Each item in **Later** has:
 
 Because mautrix bridges decrypt messages on your server to relay them, bridged chats are not end-to-end encrypted all the way to the recipient.
 
+### Asked for after trying Pip
+
+- [ ] **The message moves when you swipe to reply** — It follows the finger, then springs back.
+- [ ] **Reactions close the menu** — Choosing one in the long-press menu closes it, and the reaction lands on the message with a small animation.
+- [ ] **Who has seen a message** — Small round photos under the last message each person has read, in direct chats and groups.
+- [ ] **Drafts remember the reply** — Leaving a chat while replying keeps the text but loses the message being answered. `Conversation.saveDraft()` always saves a plain new message; the SDK's `ComposerDraftType` also has `reply`. Keep a reply without text too.
+- [ ] **Quoted message easier to tell apart** — Today it has the same background as the bubble. WhatsApp puts it in a box in a deeper shade of the bubble's own colour (WhatsApp Web's dark theme: bubble `#056162`, quote `#065051`). Do the same with Pip's blue and grey, in light and dark mode, and check the contrast.
+
 ### Catching up
 
 - [ ] **Message and chat reminders** — Attach a timed reminder to a specific message or conversation so it returns with a reminder badge when you are ready to answer.
