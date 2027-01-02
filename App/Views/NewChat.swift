@@ -21,7 +21,7 @@ struct NewChatSheet: View {
             }
             .navigationTitle("New chat")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() }.tint(Theme.label) } }
             .navigationDestination(for: FoundPerson.self) { person in
                 if let search { StartChatScreen(person: person, search: search, inbox: inbox, onOpen: onOpen, onCheckInbox: { dismiss() }) }
             }

@@ -40,6 +40,7 @@ struct NetworkScreen: View {
                 Text("The \(network.title) bridge on your Matrix server decrypts messages to relay them between networks.")
                     .font(.subheadline)
             }
+            .headerProminence(.increased)
         }
         .navigationTitle(network.title)
         .navigationBarTitleDisplayMode(.inline)

@@ -43,7 +43,7 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
     }
 
     func updateUIView(_ view: MessageTableView, context: Context) {
-        view.topBarHeight = covered.top
+        view.covered = (covered.top, covered.bottom)
         context.coordinator.update(self, table: view.table)
     }
 
@@ -274,27 +274,25 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
     }
 }
 
-/// The table, and what tells the system where the title lies over it so that messages fade out before reaching it.
+/// The table, whose messages fade out as they pass under the title and the message box.
+///
+/// iOS 26 has an effect for this, but on a flipped table it covers every message, and takes their taps.
 final class MessageTableView: UIView {
     let table = UITableView(frame: .zero, style: .plain)
-    private let titleArea = UIView()
-    private let titleShape = UILabel()
-    var topBarHeight: CGFloat = 0 { didSet { if topBarHeight != oldValue { setNeedsLayout() } } }
+    private let fade = CAGradientLayer()
+    /// The heights of the title and of the message box with the keyboard.
+    var covered: (top: CGFloat, bottom: CGFloat) = (0, 0) {
+        didSet { if covered != oldValue { setNeedsLayout() } }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(table)
-        guard #available(iOS 26, *) else { return }
-        titleShape.text = " "
-        titleShape.isAccessibilityElement = false
-        titleArea.isUserInteractionEnabled = false
-        titleArea.addSubview(titleShape)
-        addSubview(titleArea)
-        let interaction = UIScrollEdgeElementContainerInteraction()
-        interaction.scrollView = table
-        // The table is flipped, so its bottom edge is at the top of the screen.
-        interaction.edge = .bottom
-        titleArea.addInteraction(interaction)
+        if #available(iOS 26, *) {
+            for effect in [table.topEdgeEffect, table.bottomEdgeEffect] { effect.isHidden = true }
+        }
+        fade.colors = [0, 1, 1, 0].map { UIColor(white: 0, alpha: $0).cgColor }
+        layer.mask = fade
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
@@ -304,7 +302,14 @@ final class MessageTableView: UIView {
         // Setting the frame of a transformed view isn't defined.
         table.bounds.size = bounds.size
         table.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        titleArea.frame = CGRect(x: 0, y: 0, width: bounds.width, height: topBarHeight)
-        titleShape.frame = titleArea.bounds
+        guard bounds.height > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = bounds
+        // Nothing shows behind the clock. Behind the message box, which is glass, messages stay visible for a while.
+        let boxTop = bounds.height - covered.bottom
+        fade.locations = [covered.top * 0.5, covered.top, boxTop, max(boxTop, min(boxTop + 110, bounds.height))]
+            .map { NSNumber(value: Double($0 / bounds.height)) }
+        CATransaction.commit()
     }
 }

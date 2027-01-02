@@ -47,16 +47,11 @@ App
 - Warning when a bridge reports that its network stopped working, with the steps to reconnect
 - Typing indicators in the inbox and in conversations
 
-### Built, still being tested ([PR 8](https://github.com/HugoGaquere/unibox/pull/8))
-- Forward one or several messages to other chats, on any network
-- Photo viewer with zoom, swipe down to close, share and save to Photos
-- App icon in layers, which follows the system's clear and tinted styles
-- What each network allows is remembered, so chats also work right without a connection
-
 ### Built, still being tested ([PR 7](https://github.com/HugoGaquere/unibox/pull/7))
 
 Look
 - Liquid Glass on iOS 26 and later, with a message box of three glass shapes that follows the keyboard
+- App icon in layers, which follows the system's clear and tinted styles
 - Settings with your account, appearance (light, dark or system) and storage, where downloaded media can be cleared
 
 Chats
@@ -65,12 +60,15 @@ Chats
 - Message requests from people you aren't connected with: accept, hide, or answer in the network's own app
 - Cards for what only the network's own app can show, with a button to open it there
 - The character limit of each network shown while writing
+- What each network allows is remembered, so chats also work right without a connection
 - `@Mentions` in groups, with suggestions while typing
 
 Messages
 - Swipe a message to the right to reply
 - Double-tap to react, five quick reactions you can choose, any other emoji, and the list of who reacted
 - Voice messages at 1×, 1.5× or 2×, with a waveform you can drag, a small player in the inbox, and Raise to Listen
+- Forward one or several messages to other chats, on any network
+- Photo viewer with zoom, swipe down to close, share and save to Photos
 
 ---
 

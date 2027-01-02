@@ -230,11 +230,10 @@ private struct StorageScreen: View {
                 VStack(spacing: 4) {
                     Text(size(storage.total)).font(.largeTitle.bold())
                     Text("Used on this iPhone").foregroundStyle(Theme.secondary)
-                    bar(storage).padding(.top, 14)
+                    bar(storage).padding(.top, 14).padding(.horizontal, 4)
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
                 .accessibilityElement(children: .combine)
                 Section {
                     LabeledContent { Text(size(storage.media)) } label: { Label("Cached media", systemImage: "photo") }

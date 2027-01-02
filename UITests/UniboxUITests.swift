@@ -104,12 +104,12 @@ final class UniboxUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Storage")).firstMatch.tap()
         XCTAssertTrue(text(containing: "Used on this iPhone").waitForExistence(timeout: 10))
         capture("storage")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Storage"].buttons.firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Appearance")).firstMatch.tap()
         app.buttons["Dark"].tap()
         capture("appearance-dark")
         app.buttons["System"].tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Appearance"].buttons.firstMatch.tap()
         app.buttons["Close"].tap()
 
         // A running app doesn't always follow the change.
@@ -356,7 +356,7 @@ final class UniboxUITests: XCTestCase {
         app.buttons["New chat"].tap()
         XCTAssertTrue(app.navigationBars["New chat"].waitForExistence(timeout: 5))
         capture("new-chat")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "WhatsApp")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "WhatsApp, Phone")).firstMatch.tap()
         let field = app.textFields["person-search"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -367,7 +367,7 @@ final class UniboxUITests: XCTestCase {
         app.buttons["Close"].tap()
 
         app.buttons["New chat"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Messenger")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Messenger, Name")).firstMatch.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("June\n")
