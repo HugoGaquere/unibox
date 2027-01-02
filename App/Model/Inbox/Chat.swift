@@ -175,8 +175,8 @@ extension TimelineItemContent {
     var previewSymbol: String? {
         guard case .msgLike(let content) = self, case .message(let message) = content.kind else { return nil }
         return switch message.msgType {
-        case .image: "photo"
-        case .video: "video"
+        case .image(let image): SharedPost(captionHTML: image.formattedCaption?.body)?.kind.symbol ?? "photo"
+        case .video(let video): SharedPost(captionHTML: video.formattedCaption?.body)?.kind.symbol ?? "video"
         case .audio(let audio): audio.voice == nil ? "music.note" : "waveform"
         case .file: "doc"
         case .location: "mappin.and.ellipse"
@@ -190,8 +190,8 @@ extension MsgLikeKind {
         switch self {
         case .message(let message):
             switch message.msgType {
-            case .image: "Photo"
-            case .video: "Video"
+            case .image(let image): SharedPost(captionHTML: image.formattedCaption?.body)?.kind.title ?? "Photo"
+            case .video(let video): SharedPost(captionHTML: video.formattedCaption?.body)?.kind.title ?? "Video"
             case .audio(let audio) where audio.voice != nil:
                 // "Voice message · 0:18"
                 (["Voice message"] + [audio.audio?.duration ?? audio.info?.duration].compactMap { $0?.clock }).joined(separator: " · ")

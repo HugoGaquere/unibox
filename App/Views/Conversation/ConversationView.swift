@@ -68,6 +68,10 @@ struct ConversationView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { Task { await conversation.saveDraft() } }
         }
+        // Voice messages and Reels take turns.
+        .onChange(of: player.isPlaying) { _, isPlaying in if isPlaying { overlays.reels.pause(keepsSound: true) } }
+        .onChange(of: overlays.reels.isPlaying) { _, isPlaying in if isPlaying, player.isPlaying { player.togglePlayback() } }
+        .onDisappear { overlays.reels.stop() }
         .onChange(of: conversation.draft.mode) { _, mode in if mode != .new { isWriting = true } }
         .onChange(of: overlays.writingRequests) { isWriting = true }
         .sensoryFeedback(.error, trigger: failedCount) { old, new in new > old }
@@ -127,6 +131,8 @@ struct ConversationView: View {
                 if isVisible { Task { await conversation.loadNewer() } }
             } onReachOldest: {
                 Task { await conversation.loadHistory() }
+            } onRowHidden: { visible in
+                overlays.reels.pause(unlessIn: visible)
             } canReply: { row in
                 conversation.selection == nil && row.message.map { conversation.canReply(to: $0) } ?? false
             } onReply: { row in

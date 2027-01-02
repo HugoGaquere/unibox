@@ -117,7 +117,7 @@ struct MessageRow: View {
             .contextMenu { actions(message) }
             // Simultaneous, so that links in the text open without waiting for a second tap.
             .simultaneousGesture(TapGesture(count: 2).onEnded { react(to: message) }, including: canDoubleTap(message) ? .all : .subviews)
-            .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls))
+            .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls || message.post != nil))
             .accessibilityActions {
                 if conversation.canReply(to: message) {
                     Button("Reply to \(message.isOwn ? "yourself" : message.senderName.firstWord)") { overlays.reply(to: message) }
@@ -126,7 +126,7 @@ struct MessageRow: View {
     }
 
     private func canDoubleTap(_ message: Message) -> Bool {
-        guard reactsToDoubleTap, case .text = message.content else { return false }
+        guard reactsToDoubleTap, message.post == nil, case .text = message.content else { return false }
         return conversation.canReact(to: message)
     }
 
@@ -137,13 +137,20 @@ struct MessageRow: View {
 
     @ViewBuilder private func bubbleContent(_ message: Message) -> some View {
         switch message.content {
+        case .text where message.post != nil:
+            if let post = message.post { SharedPostCard(post: post) }
         case .text(let text):
             filled(message) {
                 Text(text).tint(message.isOwn ? Theme.onAction : Theme.action)
             }
+        case .image(let media, let aspectRatio, _) where message.post != nil:
+            if let post = message.post {
+                SharedPostCard(post: post, picture: automatic(media), aspectRatio: aspectRatio,
+                               onPicture: post.kind == .post ? { showPhoto(message) } : nil)
+            }
         case .image(let media, let aspectRatio, let caption):
             VStack(alignment: .leading, spacing: 5) {
-                Button { overlays.photo = OpenedPhoto(message) } label: {
+                Button { showPhoto(message) } label: {
                     Theme.incoming
                         .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
                         .overlay { RemoteImage(media: automatic(media), size: 900) { Image(systemName: "photo").foregroundStyle(Theme.secondary) } }
@@ -152,6 +159,19 @@ struct MessageRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Photo")
+                if let caption { filled(message) { Text(caption) } }
+            }
+        case .video(let file, let thumbnail, let aspectRatio, _, let caption) where message.post != nil:
+            VStack(alignment: .leading, spacing: 5) {
+                if let post = message.post {
+                    ReelBubble(id: message.id, post: post, file: file, thumbnail: automatic(thumbnail), aspectRatio: aspectRatio,
+                               player: overlays.reels) {
+                        open(file)
+                    } load: {
+                        guard let loader else { throw ActionError("This video can't be loaded.") }
+                        return try await loader.download(file)
+                    }
+                }
                 if let caption { filled(message) { Text(caption) } }
             }
         case .video(let file, let thumbnail, let aspectRatio, let duration, let caption):
@@ -240,8 +260,14 @@ struct MessageRow: View {
     /// Pictures from someone you haven't accepted load only when you tap them.
     private func automatic(_ media: Media?) -> Media? { conversation.isRequest ? nil : media }
 
+    private func showPhoto(_ message: Message) {
+        overlays.reels.pause()
+        overlays.photo = OpenedPhoto(message)
+    }
+
     private func open(_ file: RemoteFile) {
         guard !isOpening, let loader else { return }
+        overlays.reels.pause()
         isOpening = true
         Task {
             do { overlays.file = try await loader.download(file) } catch { conversation.errorMessage = friendlyMessage(for: error) }
@@ -341,6 +367,9 @@ struct MessageRow: View {
             }
             if case .text = message.content {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
+            }
+            if let post = message.post {
+                Button("Open in \(post.appName)", systemImage: "arrow.up.forward.app") { overlays.open(post) }
             }
             if message.canBeForwarded, !conversation.isRequest {
                 Button("Forward", systemImage: "arrowshape.turn.up.right") { overlays.forward([message]) }

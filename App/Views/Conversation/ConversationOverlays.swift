@@ -13,6 +13,8 @@ final class ConversationOverlays {
     var file: URL?
     var reactions: ReactionSheet?
     var forwarding: Forwarding?
+    /// Plays shared Reels in their message.
+    let reels = InlinePlayer()
     /// Increases each time the keyboard should come up.
     private(set) var writingRequests = 0
 
@@ -35,6 +37,9 @@ final class ConversationOverlays {
     func forward(_ messages: [Message]) {
         forwarding = Forwarding(messages: messages, source: conversation, inbox: inbox)
     }
+
+    /// Opens a shared post in its own app, or in the browser without it.
+    func open(_ post: SharedPost) { UIApplication.shared.open(post.url) }
 
     /// Opens the chat in the network's own app.
     func openNetworkApp() { router.openApp(of: conversation.chat.network, contactId: conversation.chat.contactId) }

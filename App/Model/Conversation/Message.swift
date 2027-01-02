@@ -49,6 +49,8 @@ struct Message: Identifiable, Equatable {
     var plainText: String
     /// The formatted version of the text, when there is one.
     var html: String?
+    /// Set when this is a Reel, post or story shared from Instagram or Facebook.
+    var post: SharedPost?
     /// The people named in the text.
     var mentions: [Mention] = []
     var quote: Quote?
@@ -90,17 +92,21 @@ extension Message {
                 if let width = image.info?.width, let height = image.info?.height, width > 0, height > 0 {
                     ratio = Double(width) / Double(height)
                 }
-                content = .image(media, aspectRatio: ratio, caption: image.caption)
-                plainText = image.caption ?? "Photo"
+                post = SharedPost(captionHTML: image.formattedCaption?.body)
+                let caption = post.map(\.caption) ?? image.caption
+                content = .image(media, aspectRatio: ratio, caption: caption)
+                plainText = caption ?? post?.kind.title ?? "Photo"
             case .video(let video):
                 var ratio = 16.0 / 9
                 if let width = video.info?.width, let height = video.info?.height, width > 0, height > 0 {
                     ratio = Double(width) / Double(height)
                 }
+                post = SharedPost(captionHTML: video.formattedCaption?.body)
+                let caption = post.map(\.caption) ?? video.caption
                 content = .video(RemoteFile(media: Media(video.source), name: video.filename, mimeType: video.info?.mimetype ?? "video/mp4"),
                                  thumbnail: video.info?.thumbnailSource.map(Media.init), aspectRatio: ratio,
-                                 duration: video.info?.duration, caption: video.caption)
-                plainText = video.caption ?? "Video"
+                                 duration: video.info?.duration, caption: caption)
+                plainText = caption ?? post?.kind.title ?? "Video"
             case .audio(let audio):
                 let file = RemoteFile(media: Media(audio.source), name: audio.filename, mimeType: audio.info?.mimetype ?? "audio/ogg")
                 if audio.voice != nil {
@@ -122,6 +128,7 @@ extension Message {
                 content = Self.needsNativeApp(message.body) ? .unsupported(message.body) : .event(message.body)
             case .text(let text):
                 html = text.formatted?.body
+                post = SharedPost(text: message.body)
                 mentions = MatrixLink.all(in: html ?? "").filter { $0.id.hasPrefix("@") }.map { link in
                     Mention(userId: link.id, name: link.text.hasPrefix("@") ? String(link.text.dropFirst()) : link.text)
                 }

@@ -81,13 +81,7 @@ struct MatrixLink: Equatable {
 
     static func all(in html: some StringProtocol) -> [MatrixLink] {
         String(html).matches(of: ##/<a [^>]*href="https://matrix\.to/#/([^"?]+)[^"]*"[^>]*>(.*?)</a>/##).map { match in
-            MatrixLink(id: match.1.removingPercentEncoding ?? String(match.1), text: unescaped(match.2))
+            MatrixLink(id: match.1.removingPercentEncoding ?? String(match.1), text: String(match.2).htmlUnescaped)
         }
-    }
-
-    private static func unescaped(_ html: Substring) -> String {
-        String(html).replacing("&lt;", with: "<").replacing("&gt;", with: ">").replacing("&quot;", with: "\"")
-            .replacing("&#39;", with: "'").replacing("&#x27;", with: "'").replacing("&nbsp;", with: " ")
-            .replacing("&amp;", with: "&")
     }
 }
