@@ -5,7 +5,7 @@
 A native iOS inbox for WhatsApp, Instagram, Messenger and other networks, through your own
 [Matrix](https://matrix.org) server and its [mautrix bridges](https://docs.mau.fi/bridges/).
 
-**Status: early.** [What works and what comes next](features.md) · [How it looks](design/FEATURES.md).
+**Status: first stable version.** [What works and what comes next](features.md) · [How it looks](design/FEATURES.md).
 
 ## Install
 
