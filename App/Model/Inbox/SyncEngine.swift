@@ -110,7 +110,7 @@ final class SyncEngine {
                 case .running:
                     connection = .online
                     runningSince = .now
-                    watchdog?.cancel()
+                    cancelTimers()
                     // Nothing at all after this long means that the first answer got lost.
                     // Stopping is enough: `stopped` starts it again.
                     if !hasAnswer { watchdog = after(40) { await $0.stop() } }
