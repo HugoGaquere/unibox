@@ -340,6 +340,8 @@ final class UniboxUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         XCTAssertTrue(latest.isHittable)
         XCTAssertFalse(app.buttons["Latest messages"].exists)
+        // Messages sent one after the other stay close together.
+        XCTAssertEqual(latest.frame.minY - text(containing: "Message number 119,").frame.maxY, 3, accuracy: 1)
     }
 
     func testOtherScreens() throws {

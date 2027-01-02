@@ -102,7 +102,7 @@ struct MessageRow: View {
             if !message.isOwn { Spacer(minLength: 0) }
         }
         .padding(.horizontal, 17)
-        .padding(.top, startsRun ? 12 : 5)
+        .padding(.top, startsRun ? 12 : 3)
     }
 
     // MARK: - Bubble

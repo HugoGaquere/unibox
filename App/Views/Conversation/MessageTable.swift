@@ -82,7 +82,10 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
                 cell.backgroundColor = .clear
                 if self?.swiped?.cell !== cell { cell.contentView.transform = .identity }
                 if let self, let row = self.rows[id] {
-                    cell.contentConfiguration = UIHostingConfiguration { self.parent.rowView(row) }.margins(.all, 0)
+                    // The system's minimum height would add space around messages of one line.
+                    cell.contentConfiguration = UIHostingConfiguration { self.parent.rowView(row) }
+                        .margins(.all, 0)
+                        .minSize(width: 0, height: 0)
                 }
                 return cell
             }
