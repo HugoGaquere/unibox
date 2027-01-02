@@ -24,6 +24,8 @@ final class Inbox {
     @ObservationIgnored private var indexing: TaskHandle?
     /// The chats already covered by a request to `bridges`.
     @ObservationIgnored private var describedChats: Set<String> = []
+    /// Chats opened ahead of their screen, by chat and message.
+    @ObservationIgnored private var prepared: [[String?]: Prepared] = [:]
     // Dropping a handle ends its subscription, so they are kept for as long as the inbox lives.
     @ObservationIgnored private var handles: [TaskHandle] = []
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
@@ -142,8 +144,38 @@ final class Inbox {
 
     // MARK: - Actions
 
+    private final class Prepared {
+        let task: Task<Conversation, Error>
+        var conversation: Conversation?
+        init(_ task: Task<Conversation, Error>) { self.task = task }
+    }
+
+    /// Starts opening a chat whose screen is about to appear, and returns once it is open. The screen must follow, and
+    /// take it with `openConversation`.
+    func prepareConversation(_ chatId: String, at eventId: String? = nil) async {
+        guard prepared[[chatId, eventId]] == nil, let chat = chat(chatId) else { return }
+        let opening = Prepared(Task { try await open(chat, at: eventId) })
+        prepared[[chatId, eventId]] = opening
+        opening.conversation = try? await opening.task.value
+    }
+
+    /// The prepared chat, if it is open already.
+    func preparedConversation(_ chatId: String, at eventId: String? = nil) -> Conversation? {
+        prepared[[chatId, eventId]]?.conversation
+    }
+
+    /// Call when the screen showing it has appeared.
+    func releasePrepared(_ conversation: Conversation) {
+        prepared = prepared.filter { $0.value.conversation !== conversation }
+    }
+
     /// `eventId` opens the chat around an older message instead of at the latest one.
     func openConversation(_ chat: Chat, at eventId: String? = nil) async throws -> Conversation {
+        if let opening = prepared.removeValue(forKey: [chat.id, eventId]) { return try await opening.task.value }
+        return try await open(chat, at: eventId)
+    }
+
+    private func open(_ chat: Chat, at eventId: String?) async throws -> Conversation {
         let conversation = try await Conversation(chat: chat, room: roomList.room(roomId: chat.id), bridges: bridges, focusedEventId: eventId)
         // What is on this iPhone can be shown meanwhile.
         Task { await sync.follow(chat.id) }

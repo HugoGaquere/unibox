@@ -382,6 +382,21 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(router.path, [])
     }
 
+    @MainActor
+    func testAScreenWaitsForItsContentButNotForLong() async throws {
+        let router = Router()
+        router.prepare = { _ in try? await Task.sleep(for: .milliseconds(50)) }
+        router.open(.chat("quick"))
+        router.open(.chat("tapped again"))
+        XCTAssertEqual(router.path, [])
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(router.path, [.chat("quick")])
+        router.prepare = { _ in try? await Task.sleep(for: .seconds(5)) }
+        router.open(.chat("slow"))
+        try await Task.sleep(for: .milliseconds(1000))
+        XCTAssertEqual(router.path, [.chat("quick"), .chat("slow")])
+    }
+
     func testUnknownBridgesGetPlainTextAndMatrixGetsEverything() {
         let unknown = ChatRules(isBridged: true, features: nil)
         XCTAssertFalse(unknown.canReply || unknown.canReact || unknown.canEdit(sentAt: .now) || unknown.canDelete(sentAt: .now))

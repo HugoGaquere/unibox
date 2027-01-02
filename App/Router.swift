@@ -29,15 +29,36 @@ final class Router {
     /// A network whose own app couldn't be opened.
     var missingApp: Network?
     private(set) var undo: Undo?
+    /// Gets a screen's content ready, so that it is complete when it slides in.
+    @ObservationIgnored var prepare: ((Route) async -> Void)?
+    @ObservationIgnored private var isPreparing = false
 
     /// Goes to a screen, or back to it when it is already open.
     func open(_ route: Route) {
         showsSettings = false
         if let index = path.firstIndex(of: route) {
             path.removeSubrange((index + 1)...)
+        } else if let prepare {
+            // A second tap meanwhile would open two screens.
+            guard !isPreparing else { return }
+            isPreparing = true
+            Task {
+                // Something that takes longer appears on the screen once it is ready.
+                await wait(for: { await prepare(route) }, atMost: .milliseconds(250))
+                isPreparing = false
+                path.append(route)
+            }
         } else {
             path.append(route)
         }
+    }
+
+    /// Returns when the work is done or the time is up. The work goes on either way.
+    private func wait(for work: @escaping () async -> Void, atMost limit: Duration) async {
+        let (ends, end) = AsyncStream.makeStream(of: Void.self)
+        Task { await work(); end.finish() }
+        Task { try? await Task.sleep(for: limit); end.finish() }
+        for await _ in ends {}
     }
 
     /// Back to the inbox, for example for another account.
@@ -45,6 +66,7 @@ final class Router {
         path = []
         showsSettings = false
         undo = nil
+        prepare = nil
     }
 
     func close(_ route: Route) {

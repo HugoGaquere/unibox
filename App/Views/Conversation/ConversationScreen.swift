@@ -14,10 +14,10 @@ struct ConversationScreen: View {
         self.chatId = chatId
         route = focusedEventId.map { .message(chatId: chatId, eventId: $0) } ?? .chat(chatId)
         _focusedEventId = State(initialValue: focusedEventId)
+        _conversation = State(initialValue: inbox.preparedConversation(chatId, at: focusedEventId))
     }
 
     @Environment(Router.self) private var router
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var conversation: Conversation?
     @State private var failure: String?
     @State private var attempt = 0
@@ -53,19 +53,23 @@ struct ConversationScreen: View {
                     Button("Close", systemImage: "xmark") { conversation.selection = nil }.tint(Theme.label)
                 }
                 ToolbarItem(placement: .principal) { Text("\(selection.count) selected").font(.headline) }
-            } else if let chat = inbox.chat(chatId) ?? conversation?.chat {
+            } else {
                 if #available(iOS 26, *) {
-                    ToolbarItem(placement: .principal) { header(chat) }.sharedBackgroundVisibility(.hidden)
+                    ToolbarItem(placement: .principal) { ChatHeader(inbox: inbox, chatId: chatId) }.sharedBackgroundVisibility(.hidden)
                 } else {
-                    ToolbarItem(placement: .principal) { header(chat) }
+                    ToolbarItem(placement: .principal) { ChatHeader(inbox: inbox, chatId: chatId) }
                 }
-                ToolbarItem(placement: .topBarTrailing) { menu(chat) }
+                ToolbarItem(placement: .topBarTrailing) { ChatMenu(inbox: inbox, chatId: chatId) }
             }
         }
         .task(id: LoadTrigger(eventId: focusedEventId, attempt: attempt)) {
             if let conversation {
                 // The screen came back into view, and already shows what it should.
-                guard conversation.focusedEventId != focusedEventId else { return }
+                guard conversation.focusedEventId != focusedEventId else {
+                    // Or it was prepared, and now has its screen.
+                    inbox.releasePrepared(conversation)
+                    return
+                }
                 self.conversation = nil
                 await conversation.close()
             }
@@ -104,41 +108,62 @@ struct ConversationScreen: View {
             Button("Open latest") { focusedEventId = nil }
         }
     }
-
-    private func header(_ chat: Chat) -> some View {
-        Button { if !chat.isBridgeChat { router.open(.details(chatId: chat.id)) } } label: {
-            HStack(spacing: 9) {
-                if !typeSize.isAccessibilitySize {
-                    Avatar(name: chat.name, media: chat.avatar, tint: chat.network.color, size: 36)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(chat.name).font(.headline).foregroundStyle(Theme.label).lineLimit(1)
-                    Text(chat.subtitle).font(.footnote).foregroundStyle(chat.network.color).lineLimit(1)
-                }
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(chat.name), \(chat.subtitle)\(chat.isBridgeChat ? "" : ", chat details")")
-        .accessibilityAddTraits([.isHeader, .isButton])
-        .accessibilityIdentifier("chat-header")
-    }
-
-    private func menu(_ chat: Chat) -> some View {
-        Menu("More", systemImage: "ellipsis") {
-            if !chat.isBridgeChat {
-                Button("Chat details", systemImage: "info.circle") { router.open(.details(chatId: chat.id)) }
-            }
-            ForEach([ChatAction.favourite, .mute]) { ChatActionButton(action: $0, chat: chat, inbox: inbox, router: router) }
-        }
-        .tint(Theme.label)
-    }
 }
 
 /// Before iOS 26 the title needs the normal bar behind it, because messages scroll underneath.
 private struct LegacyBarBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) { content } else { content.toolbarBackground(.visible, for: .navigationBar) }
+    }
+}
+
+/// The chat's picture and name, which open its details. Like the menu, this follows the chat by itself: changing the
+/// whole toolbar while the screen slides in makes iOS hide the title until the movement has ended.
+private struct ChatHeader: View {
+    let inbox: Inbox
+    let chatId: String
+
+    @Environment(Router.self) private var router
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if let chat = inbox.chat(chatId) {
+            Button { if !chat.isBridgeChat { router.open(.details(chatId: chat.id)) } } label: {
+                HStack(spacing: 9) {
+                    if !typeSize.isAccessibilitySize {
+                        Avatar(name: chat.name, media: chat.avatar, tint: chat.network.color, size: 36)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(chat.name).font(.headline).foregroundStyle(Theme.label).lineLimit(1)
+                        Text(chat.subtitle).font(.footnote).foregroundStyle(chat.network.color).lineLimit(1)
+                    }
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(chat.name), \(chat.subtitle)\(chat.isBridgeChat ? "" : ", chat details")")
+            .accessibilityAddTraits([.isHeader, .isButton])
+            .accessibilityIdentifier("chat-header")
+        }
+    }
+}
+
+private struct ChatMenu: View {
+    let inbox: Inbox
+    let chatId: String
+
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        if let chat = inbox.chat(chatId) {
+            Menu("More", systemImage: "ellipsis") {
+                if !chat.isBridgeChat {
+                    Button("Chat details", systemImage: "info.circle") { router.open(.details(chatId: chat.id)) }
+                }
+                ForEach([ChatAction.favourite, .mute]) { ChatActionButton(action: $0, chat: chat, inbox: inbox, router: router) }
+            }
+            .tint(Theme.label)
+        }
     }
 }
