@@ -43,13 +43,15 @@ struct ReadReceiptsScreen: View {
 
     var body: some View {
         let choice = settings.incognitoChoice(for: chatId)
+        let isOnce = settings.isIncognitoOnce(chatId)
         Form {
             Section {
-                row("Use app setting", nil, current: choice)
-                row("Incognito", true, current: choice)
-                row("Send read receipts", false, current: choice)
+                row("Use app setting", nil, isSelected: !isOnce && choice == nil)
+                row("Incognito", true, isSelected: !isOnce && choice == true)
+                row("Send read receipts", false, isSelected: !isOnce && choice == false)
             } footer: {
-                Text(choice == nil ? "The app setting is in Settings, under Privacy. Incognito is \(settings.isIncognito ? "on" : "off")."
+                Text(isOnce ? "Incognito is on for this visit only. Choose one of these to decide for the next ones too."
+                    : choice == nil ? "The app setting is in Settings, under Privacy. Incognito is \(settings.isIncognito ? "on" : "off")."
                     : "This chat overrides your app setting. Turning receipts back on may reveal earlier reads.")
                     .foregroundStyle(Theme.secondary)
             }
@@ -63,8 +65,8 @@ struct ReadReceiptsScreen: View {
         }
     }
 
-    private func row(_ title: String, _ value: Bool?, current: Bool?) -> some View {
-        ChoiceRow(title: title, isSelected: value == current) {
+    private func row(_ title: String, _ value: Bool?, isSelected: Bool) -> some View {
+        ChoiceRow(title: title, isSelected: isSelected) {
             Task { hasFailed = await !settings.setIncognito(chatId, value) }
         }
     }

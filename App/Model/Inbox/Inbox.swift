@@ -166,6 +166,7 @@ final class Inbox {
     /// Starts opening a chat whose screen is about to appear, and returns once it is open. The screen must follow, and
     /// take it with `openConversation`.
     func prepareConversation(_ chatId: String, at eventId: String? = nil) async {
+        settings.beginVisit(to: chatId, at: eventId)
         guard prepared[[chatId, eventId]] == nil, let chat = chat(chatId) else { return }
         let opening = Prepared(Task { try await open(chat, at: eventId) })
         prepared[[chatId, eventId]] = opening

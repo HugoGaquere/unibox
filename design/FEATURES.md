@@ -514,7 +514,7 @@ Tap Transcribe then Continue for native permission. Use only a supported local r
 
 ### Incognito mode (read without sending read receipts)
 
-Settings → Privacy sets the default. More toggles this chat only. Change opens overrides. Use private receipts to clear unread, including manual Mark read. Replying may imply a read on every network. VO “Incognito on for Maya. Replying can mark messages as read.”
+Settings → Privacy sets the default. More toggles this chat only. Long press a chat → Open in Incognito makes only that visit private. Change opens overrides. Use private receipts to clear unread, including manual Mark read. Replying may imply a read on every network. VO “Incognito on for Maya. Replying can mark messages as read.”
 
 <table>
 <tr>

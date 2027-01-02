@@ -10,7 +10,13 @@ final class ChatSettings {
     /// Called when chats have to be marked again.
     @ObservationIgnored var onChange: () -> Void = {}
 
+    private struct PrivateVisit {
+        let chatId: String
+        var hasBegun = false
+    }
+
     private let record: AccountRecord<SavedChatSettings>
+    private var privateVisit: PrivateVisit?
     @ObservationIgnored private var nextEnd: Task<Void, Never>?
     @ObservationIgnored private var alerts: Task<Void, Never>?
 
@@ -90,13 +96,29 @@ final class ChatSettings {
     /// The choice made for one chat, or nil when it follows the app.
     func incognitoChoice(for chatId: String) -> Bool? { record.value.incognito[chatId] }
 
-    func isIncognito(_ chatId: String) -> Bool { incognitoChoice(for: chatId) ?? isIncognito }
+    func isIncognito(_ chatId: String) -> Bool { isIncognitoOnce(chatId) || (incognitoChoice(for: chatId) ?? isIncognito) }
+
+    /// Whether only this visit to the chat is private.
+    func isIncognitoOnce(_ chatId: String) -> Bool { privateVisit?.chatId == chatId }
+
+    /// Makes the next visit to a chat private, and only that one. Call before opening it.
+    func visitPrivately(_ chatId: String) { privateVisit = PrivateVisit(chatId: chatId) }
+
+    /// Call whenever a chat opens. Going to one of its messages is still the same visit.
+    func beginVisit(to chatId: String, at eventId: String?) {
+        guard let visit = privateVisit else { return }
+        if visit.chatId != chatId || (visit.hasBegun && eventId == nil) { privateVisit = nil } else { privateVisit?.hasBegun = true }
+    }
 
     /// Returns false when the server didn't accept the change.
     func setIncognito(_ value: Bool) async -> Bool { await record.change { $0.isIncognito = value } }
 
     /// Returns false when the server didn't accept the change. Nil follows the app.
-    func setIncognito(_ chatId: String, _ choice: Bool?) async -> Bool { await record.change { $0.incognito[chatId] = choice } }
+    func setIncognito(_ chatId: String, _ choice: Bool?) async -> Bool {
+        guard await record.change({ $0.incognito[chatId] = choice }) else { return false }
+        if isIncognitoOnce(chatId) { privateVisit = nil }
+        return true
+    }
 
     /// Whether to keep to yourself that you read a chat. Also as long as your choice isn't known, because a read receipt
     /// can't be taken back.

@@ -496,6 +496,23 @@ final class ServerTests: XCTestCase {
         await mine.markRead()
         try await wait("a read receipt") { isRead("For everyone") }
 
+        // One private visit, which going to one of the chat's messages doesn't end. The next visit does.
+        inbox.settings.visitPrivately(mine.chat.id)
+        await inbox.prepareConversation(mine.chat.id)
+        let visit = try await open("Lea Petit", in: inbox)
+        inbox.settings.beginVisit(to: mine.chat.id, at: "$message")
+        XCTAssertTrue(inbox.settings.isIncognito(mine.chat.id))
+        hers.draft.text = "This once"
+        await hers.send()
+        try await wait("the last message") { self.messages(visit).last?.plainText == "This once" }
+        await visit.markRead()
+        try await wait("a read chat again") { inbox.chat(mine.chat.id)?.isUnread == false }
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertFalse(isRead("This once"))
+        await visit.close()
+        inbox.settings.beginVisit(to: mine.chat.id, at: nil)
+        XCTAssertFalse(inbox.settings.isIncognito(mine.chat.id))
+
         for inbox in [inbox, leaInbox] { await inbox.close() }
         for account in [account, leaAccount] { await account.signOut() }
     }

@@ -71,6 +71,7 @@ App
 - Snooze a chat until later today, tomorrow, next Monday or any other time, with a notification planned on the iPhone.
   Then it comes back at the top of the inbox
 - Incognito: read without read receipts, in every chat or only in some. Replying can still mark messages as read
+- Open in Incognito: touch and hold a chat in the inbox to read it privately this once
 - Read voice messages as text. The iPhone transcribes them itself, in a language you can choose, without sending audio anywhere
 
 ---

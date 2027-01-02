@@ -32,6 +32,14 @@ struct ChatRow: View {
         .swipeActions(edge: .leading, allowsFullSwipe: swipes.right.allowsFullSwipe) { swipe(swipes.right.actions) }
         .swipeActions(edge: .trailing, allowsFullSwipe: swipes.left.allowsFullSwipe) { swipe(swipes.left.actions) }
         .contextMenu {
+            if !chat.isBridgeChat, !(inbox.settings.incognitoChoice(for: chat.id) ?? inbox.settings.isIncognito) {
+                Button("Open in Incognito", systemImage: "eye.slash") {
+                    inbox.settings.visitPrivately(chat.id)
+                    router.open(.chat(chat.id))
+                }
+                .tint(Theme.label)
+                Divider()
+            }
             ForEach(ChatAction.allCases) { ChatActionButton(action: $0, chat: chat, inbox: inbox, router: router) }.tint(Theme.label)
         }
     }

@@ -235,6 +235,26 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Change"].waitForNonExistence(timeout: 5))
     }
 
+    func testOpenInIncognito() throws {
+        try forgetChatSettings()
+        defer { try? forgetChatSettings() }
+        try launch()
+        row("Alice Martin").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Open in Incognito"].waitForExistence(timeout: 5))
+        capture("open-in-incognito")
+        app.buttons["Open in Incognito"].tap()
+        XCTAssertTrue(app.buttons["Change"].waitForExistence(timeout: 20))
+        app.buttons["Change"].tap()
+        XCTAssertTrue(text(containing: "for this visit only").waitForExistence(timeout: 5))
+        capture("incognito-once")
+        back()
+        back()
+        // Only that visit was private.
+        row("Alice Martin").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["composer"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Change"].waitForNonExistence(timeout: 5))
+    }
+
     func testReels() throws {
         try launch()
         let field = app.searchFields.firstMatch
