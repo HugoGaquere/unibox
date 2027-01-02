@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Unibox
 
@@ -145,6 +146,144 @@ final class ServerTests: XCTestCase {
 
         for inbox in [inbox, leaInbox] { await inbox.close() }
         for account in [account, leaAccount] { await account.signOut() }
+    }
+
+    func testDraftsRememberTheReply() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+
+        // The answered message is far up in the chat, and there is no text yet.
+        let trails = try await open("Nina Roy", in: inbox)
+        for _ in 0..<10 where !trails.hasAllHistory { await trails.loadHistory() }
+        try await wait("the oldest message") { self.messages(trails).contains { $0.plainText == "Trail number 1" } }
+        trails.draft.reply(to: try XCTUnwrap(messages(trails).first { $0.plainText == "Trail number 1" }))
+        await trails.saveDraft()
+        trails.stop()
+        await inbox.refresh(trails.chat.id)
+        XCTAssertEqual(inbox.chat(trails.chat.id)?.draft, "Reply")
+        func answered(_ conversation: Conversation) -> Message? {
+            if case .reply(let message) = conversation.draft.mode { message } else { nil }
+        }
+        let chat = try XCTUnwrap(inbox.chat(trails.chat.id))
+        let reopened = try await inbox.openConversation(chat)
+        // Leaving at once doesn't lose it.
+        XCTAssertNotNil(answered(reopened))
+        await reopened.start()
+        try await wait("the answered message") { answered(reopened)?.plainText == "Trail number 1" }
+        XCTAssertEqual(answered(reopened)?.senderName, "Nina Roy")
+        reopened.draft.text = "Nice"
+        XCTAssertTrue(reopened.canSend)
+        reopened.draft.cancelMode()
+        reopened.draft.text = ""
+        await reopened.saveDraft()
+        reopened.stop()
+        await inbox.refresh(chat.id)
+        XCTAssertNil(inbox.chat(chat.id)?.draft)
+
+        // The answered message is deleted meanwhile.
+        let leaAccount = try await signIn("whatsapp_2")
+        let leaInbox = try await Inbox(account: leaAccount)
+        await leaInbox.resume()
+        let hers = try await open("Demo", in: leaInbox)
+        let mine = try await open("Lea Petit", in: inbox)
+        hers.draft.text = "Forget this"
+        await hers.send()
+        try await wait("her message") { self.messages(mine).last?.plainText == "Forget this" }
+        mine.draft.reply(to: try XCTUnwrap(messages(mine).last))
+        mine.draft.text = "Why?"
+        await mine.saveDraft()
+        mine.stop()
+        try await wait("her message on the server") { self.messages(hers).last?.eventId != nil }
+        await hers.delete(try XCTUnwrap(messages(hers).last))
+        try await wait("the deletion") { self.messages(hers).last?.content == .deleted }
+        let later = try await open("Lea Petit", in: inbox)
+        XCTAssertEqual(later.draft.text, "Why?")
+        try await wait("the missing message") { later.isReplyTargetDeleted }
+        XCTAssertFalse(later.canSend)
+        later.draft.cancelMode()
+        XCTAssertTrue(later.canSend)
+        later.draft.text = ""
+        await later.close()
+
+        for inbox in [inbox, leaInbox] { await inbox.close() }
+        for account in [account, leaAccount] { await account.signOut() }
+    }
+
+    /// Moves a message of a real chat on the screen, and looks where its bubble is.
+    func testTheMessageFollowsTheFinger() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let conversation = try await open("Lea Petit", in: inbox)
+        let message = try XCTUnwrap(messages(conversation).first { $0.plainText == "Are you there?" })
+        let view = ConversationView(conversation: conversation, inbox: inbox, router: Router(), onShowLatest: {}, onHide: {})
+            .environment(VoicePlayer()).environment(Transcripts()).environment(Router())
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = UIHostingController(rootView: view)
+        window.isHidden = false
+        func table(in view: UIView) -> UITableView? {
+            (view as? UITableView) ?? view.subviews.lazy.compactMap { table(in: $0) }.first
+        }
+        try await wait("the messages") { table(in: window)?.numberOfSections == 1 && table(in: window)?.visibleCells.isEmpty == false }
+        let list = try XCTUnwrap(table(in: window))
+        let swipe = try XCTUnwrap(list.delegate as? RowSwiping).swiped
+        try await Task.sleep(for: .seconds(1))
+        let index = IndexPath(row: try XCTUnwrap(conversation.rows.reversed().map(\.id).firstIndex(of: message.id)), section: 0)
+        list.scrollToRow(at: index, at: .middle, animated: false)
+        try await Task.sleep(for: .milliseconds(300))
+
+        func picture(_ name: String) -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            return image
+        }
+        /// Where the grey of the bubble starts, halfway down the message.
+        func bubbleStart(_ image: UIImage) throws -> CGFloat {
+            let row = list.convert(list.rectForRow(at: index), to: window)
+            let pixels = try XCTUnwrap(image.cgImage)
+            var line = [UInt8](repeating: 0, count: pixels.width * 4)
+            let context = try XCTUnwrap(CGContext(data: &line, width: pixels.width, height: 1, bitsPerComponent: 8, bytesPerRow: pixels.width * 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            // The context's origin is at the bottom left. Below the middle, the row may have space above the bubble.
+            let y = Int(row.midY) + 2
+            context.draw(pixels, in: CGRect(x: 0, y: y - pixels.height + 1, width: pixels.width, height: pixels.height))
+            let start = (0..<pixels.width).first { x in
+                abs(Int(line[x * 4]) - 0xEE) < 4 && abs(Int(line[x * 4 + 1]) - 0xEE) < 4 && abs(Int(line[x * 4 + 2]) - 0xF2) < 4
+            }
+            return CGFloat(try XCTUnwrap(start, "No bubble at \(row)"))
+        }
+
+        let atRest = try bubbleStart(picture("swipe-start"))
+        swipe.begin(message.id)
+        swipe.move(to: 40)
+        try await Task.sleep(for: .milliseconds(200))
+        // The list may lay its rows out again at any time.
+        list.setNeedsLayout()
+        list.visibleCells.forEach { $0.setNeedsLayout() }
+        window.layoutIfNeeded()
+        XCTAssertEqual(try bubbleStart(picture("swipe-short")) - atRest, 40, accuracy: 2)
+        swipe.move(to: 66)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(try bubbleStart(picture("swipe-far")) - atRest, 58, accuracy: 2)
+        swipe.end()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(try bubbleStart(picture("swipe-end")), atRest, accuracy: 1)
+
+        window.isHidden = true
+        window.rootViewController = nil
+        conversation.stop()
+        await inbox.close()
+        await account.signOut()
     }
 
     func testPhotosFilesAndVoiceMessages() async throws {

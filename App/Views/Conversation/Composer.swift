@@ -201,7 +201,7 @@ struct Composer: View {
     private func excerpt(of message: Message, title: String, cancel: String) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                QuoteView(author: title, excerpt: message.plainText, accent: Theme.action, text: Theme.label, lineLimit: 1)
+                QuoteView(author: title, excerpt: message.plainText)
                 Spacer(minLength: 0)
                 Button { draft.cancelMode() } label: {
                     Image(systemName: "xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)

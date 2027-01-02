@@ -1,4 +1,6 @@
 import AVFoundation
+import MatrixRustSDK
+import SwiftUI
 import UIKit
 import XCTest
 @testable import Unibox
@@ -642,7 +644,82 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(rows[4], .unread(id: "marker", count: 1))
     }
 
-    // MARK: - Drafts
+    // MARK: - Who has read a message
+
+    func testReadersOfAMessage() {
+        func read(_ id: String, from sender: String, by readers: [String], isOwn: Bool = false) -> Message {
+            var message = sample(id, from: sender, isOwn: isOwn)
+            message.readers = readers.map { Message.Reader(id: $0, date: Date(timeIntervalSince1970: 60)) }
+            return message
+        }
+        let messages = [read("1", from: "me", by: ["a"], isOwn: true), read("2", from: "b", by: []), read("3", from: "me", by: ["c", "b"], isOwn: true)]
+        XCTAssertEqual(messages[0].readAt, Date(timeIntervalSince1970: 60))
+        // Whoever wrote or read something later has read this too, at a time nobody knows.
+        let readers = Conversation.readers(ofFirst: messages[...])
+        XCTAssertEqual(readers.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(readers.map { $0.date != nil }, [true, false, false])
+        // Not its own author.
+        XCTAssertEqual(Conversation.readers(ofFirst: messages[1...]).map(\.id), ["c"])
+
+        XCTAssertEqual(ReaderPhotos.spoken(["Chloe", "Marc"], more: 0), "Read by \(["Chloe", "Marc"].formatted(.list(type: .and)))")
+        XCTAssertTrue(ReaderPhotos.spoken(["Chloe"], more: 138).hasSuffix("138 others"))
+    }
+
+    // MARK: - Touch
+
+    func testALateLongPressIsNoTap() {
+        XCTAssertTrue(TouchObserver.isLate((duration: 1.2, noticedAt: 100), now: 100.01))
+        XCTAssertFalse(TouchObserver.isLate((duration: 0.1, noticedAt: 100), now: 100.01))
+        // VoiceOver, a while after a long press.
+        XCTAssertFalse(TouchObserver.isLate((duration: 1.2, noticedAt: 100), now: 104))
+    }
+
+    @MainActor
+    func testHowFarASwipedMessageGoes() {
+        let swipe = RowSwipe()
+        swipe.move(to: 30)
+        XCTAssertEqual(swipe.offset, 0)
+        swipe.begin("row")
+        swipe.move(to: 30)
+        XCTAssertEqual(swipe.offset, 30)
+        XCTAssertFalse(swipe.isFarEnough)
+        swipe.move(to: 66)
+        XCTAssertEqual(swipe.offset, 58, accuracy: 0.01)
+        XCTAssertTrue(swipe.isFarEnough)
+        swipe.move(to: 500)
+        XCTAssertEqual(swipe.offset, 80)
+        swipe.move(to: -20)
+        XCTAssertEqual(swipe.offset, 0)
+        swipe.move(to: 66)
+        swipe.end()
+        XCTAssertEqual(swipe.offset, 0)
+    }
+
+    // MARK: - Quotes
+
+    /// Small text needs a contrast of 4.5, and the box has to differ from its bubble.
+    func testQuotesAreReadable() {
+        func luminance(_ color: Color, _ style: UIUserInterfaceStyle) -> Double {
+            var parts: [CGFloat] = [0, 0, 0]
+            UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&parts[0], green: &parts[1], blue: &parts[2], alpha: nil)
+            let linear = parts.map { $0 <= 0.04045 ? Double($0) / 12.92 : pow((Double($0) + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            func contrast(_ a: Color, _ b: Color) -> Double {
+                let (x, y) = (luminance(a, style), luminance(b, style))
+                return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+            }
+            XCTAssertGreaterThan(contrast(Theme.onAction, Theme.actionQuote), 4.5)
+            XCTAssertGreaterThan(contrast(Theme.label, Theme.incomingQuote), 4.5)
+            XCTAssertGreaterThan(contrast(Theme.quotedName, Theme.incomingQuote), 4.5)
+            XCTAssertGreaterThan(contrast(Theme.action, Theme.actionQuote), 1.3)
+            XCTAssertGreaterThan(contrast(Theme.incoming, Theme.incomingQuote), 1.15)
+            // Deeper, not lighter.
+            XCTAssertLessThan(luminance(Theme.actionQuote, style), luminance(Theme.action, style))
+            XCTAssertLessThan(luminance(Theme.incomingQuote, style), luminance(Theme.incoming, style))
+        }
+    }
 
     // MARK: - Link previews
 
@@ -674,6 +751,46 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(message.previewedLink?.path(), "/a")
         message.post = SharedPost(text: "https://www.instagram.com/reel/Abc/")
         XCTAssertNil(message.previewedLink)
+    }
+
+    // MARK: - Drafts
+
+    @MainActor
+    func testADraftRemembersWhatItAnswers() {
+        let draft = MessageDraft()
+        XCTAssertNil(draft.replyToSave)
+        draft.reply(to: .unloaded("question", text: "Loading message…"))
+        XCTAssertEqual(draft.replyToSave, "question")
+        let target = draft.mode.target
+        // Another message doesn't belong to this reply. The right one fills it in, and it's still the same reply.
+        draft.fillReply(with: sample("other", from: "a"))
+        XCTAssertEqual(draft.mode, .reply(.unloaded("question", text: "Loading message…")))
+        draft.fillReply(with: sample("question", from: "a"))
+        XCTAssertEqual(draft.mode, .reply(sample("question", from: "a")))
+        XCTAssertEqual(draft.mode.target, target)
+
+        // An edit in between doesn't end the reply.
+        draft.text = "Well"
+        draft.edit(sample("sent", from: "me", isOwn: true))
+        XCTAssertEqual(draft.replyToSave, "question")
+        _ = draft.take()
+        XCTAssertEqual(draft.text, "Well")
+        XCTAssertEqual(draft.replyToSave, "question")
+        draft.cancelMode()
+        XCTAssertEqual(draft.mode, .new)
+        XCTAssertEqual(draft.text, "Well")
+        draft.fillReply(with: sample("question", from: "a"))
+        XCTAssertEqual(draft.mode, .new)
+    }
+
+    func testWhatTheInboxSaysAboutADraft() {
+        func text(_ text: String, _ type: ComposerDraftType) -> String? {
+            Chat.text(of: ComposerDraft(plainText: text, htmlText: nil, draftType: type, attachments: []))
+        }
+        XCTAssertEqual(text("Hello", .newMessage), "Hello")
+        XCTAssertEqual(text("Hello", .reply(eventId: "$1")), "Hello")
+        XCTAssertEqual(text("", .reply(eventId: "$1")), "Reply")
+        XCTAssertNil(text("", .newMessage))
     }
 
     @MainActor

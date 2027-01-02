@@ -404,7 +404,7 @@ Future only. Suppress the Settings row and permission request until push works. 
 
 ### Swipe to reply
 
-Drag towards trailing edge 56 pt, reveal arrowshape.turn.up.left, give one light haptic, release to focus a quote. Reverse to cancel. Let edge Back win. VO “Reply to Nina”. Hide if replies are unavailable. Remove reply preserves text.
+Drag towards trailing edge 56 pt, the message follows the finger, reveal arrowshape.turn.up.left, give one light haptic, release to focus a quote. Reverse to cancel. Let edge Back win. VO “Reply to Nina”. Hide if replies are unavailable. Remove reply preserves text.
 
 <table>
 <tr>

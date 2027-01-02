@@ -11,6 +11,11 @@ enum Theme {
     static let rule = color(0xDEDEE3, 0x3C3C40)
     static let action = color(0x1062DE, 0x70B9FF)
     static let onAction = color(0xFFFFFF, 0x081B31)
+    /// The box around a quoted message: a deeper shade of its bubble.
+    static let actionQuote = color(0x0C4FB4, 0x4F9FEC)
+    static let incomingQuote = color(0xDEDEE5, 0x1C1C1E)
+    /// The blue that stays readable in `incomingQuote`.
+    static let quotedName = color(0x0C4FB4, 0x70B9FF)
     static let onBadge = color(0xFFFFFF, 0x0B1520)
     static let destructive = color(0xBD2339, 0xFF8E97)
     static let warningText = color(0x884400, 0xFFD092)

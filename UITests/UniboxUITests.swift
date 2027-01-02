@@ -55,6 +55,18 @@ final class UniboxUITests: XCTestCase {
         add(attachment)
     }
 
+    /// Touches and holds something until its menu shows. A busy simulator may get to the touch only after it has ended.
+    /// Pip's log tells when that happened, and nothing else may come of it.
+    private func hold(_ element: XCUIElement, for item: XCUIElement) {
+        element.press(forDuration: 1.2)
+        if item.waitForExistence(timeout: 5) { return }
+        print("The long press was missed")
+        capture("missed-long-press")
+        XCTAssertTrue(element.isHittable, "The long press opened something else")
+        element.press(forDuration: 1.2)
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+    }
+
     // MARK: - The test server
 
     /// Asks the server as one of its users.
@@ -101,8 +113,7 @@ final class UniboxUITests: XCTestCase {
     func testLowPriority() throws {
         try forgetChatSettings()
         try launch()
-        row("Weekend hike").press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Low Priority"].waitForExistence(timeout: 5))
+        hold(row("Weekend hike"), for: app.buttons["Low Priority"])
         capture("row-menu")
         app.buttons["Low Priority"].tap()
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10))
@@ -136,8 +147,7 @@ final class UniboxUITests: XCTestCase {
 
         app.buttons["Filter"].tap()
         app.buttons["Low Priority"].tap()
-        row("Weekend hike").press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Move to Inbox"].waitForExistence(timeout: 5))
+        hold(row("Weekend hike"), for: app.buttons["Move to Inbox"])
         app.buttons["Move to Inbox"].tap()
         XCTAssertTrue(app.staticTexts["No low priority chats"].waitForExistence(timeout: 10))
         capture("low-priority-empty")
@@ -239,8 +249,7 @@ final class UniboxUITests: XCTestCase {
         try forgetChatSettings()
         defer { try? forgetChatSettings() }
         try launch()
-        row("Alice Martin").press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Open in Incognito"].waitForExistence(timeout: 5))
+        hold(row("Alice Martin"), for: app.buttons["Open in Incognito"])
         capture("open-in-incognito")
         app.buttons["Open in Incognito"].tap()
         XCTAssertTrue(app.buttons["Change"].waitForExistence(timeout: 20))
@@ -284,8 +293,7 @@ final class UniboxUITests: XCTestCase {
         capture("reel-playing")
         app.buttons["Pause reel"].tap()
         XCTAssertTrue(app.buttons["Play reel"].waitForExistence(timeout: 5))
-        app.buttons["Play reel"].press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Forward"].waitForExistence(timeout: 5))
+        hold(app.buttons["Play reel"], for: app.buttons["Forward"])
         capture("reel-actions")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.1)).tap()
         XCTAssertTrue(app.buttons["Forward"].waitForNonExistence(timeout: 5))
@@ -345,8 +353,7 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
         capture("chat")
 
-        text(containing: "See you at eight!").press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 5))
+        hold(text(containing: "See you at eight!"), for: app.buttons["Reply"])
         capture("message-actions")
         app.buttons["Reply"].tap()
 
@@ -393,8 +400,7 @@ final class UniboxUITests: XCTestCase {
         capture("group")
         app.navigationBars.buttons.firstMatch.tap()
 
-        row("Studio Nord").press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Archive"].waitForExistence(timeout: 5))
+        hold(row("Studio Nord"), for: app.buttons["Archive"])
         capture("chat-actions")
         app.buttons["Favourite"].tap()
 
@@ -417,8 +423,7 @@ final class UniboxUITests: XCTestCase {
         row("Alice Martin").tap()
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
         capture("chat-dark")
-        text(containing: "See you at eight!").press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 5))
+        hold(text(containing: "See you at eight!"), for: app.buttons["Reply"])
         capture("message-actions-dark")
         app.buttons["Reply"].tap()
         XCTAssertTrue(app.buttons["Cancel reply"].waitForExistence(timeout: 5))
@@ -528,8 +533,7 @@ final class UniboxUITests: XCTestCase {
         let message = text(containing: "Still up for a hike on Sunday?")
         XCTAssertTrue(message.waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 1)
-        message.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Select messages"].waitForExistence(timeout: 5))
+        hold(message, for: app.buttons["Select messages"])
         app.buttons["Select messages"].tap()
         XCTAssertTrue(app.buttons["Forward 1 message"].waitForExistence(timeout: 5))
         text(containing: "Absolutely. Where to?").tap()
@@ -578,8 +582,19 @@ final class UniboxUITests: XCTestCase {
         text(containing: "Tap to remove").tap()
         XCTAssertTrue(heart.waitForNonExistence(timeout: 10))
 
-        message.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["More reactions"].waitForExistence(timeout: 5))
+        // Choosing a reaction closes the menu.
+        hold(message, for: app.buttons["More reactions"])
+        app.buttons["👍"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["More reactions"].waitForNonExistence(timeout: 5))
+        let thumb = app.buttons["👍, 1"]
+        XCTAssertTrue(thumb.waitForExistence(timeout: 10))
+        capture("reaction-from-menu")
+        thumb.tap()
+        XCTAssertTrue(text(containing: "Who reacted").waitForExistence(timeout: 5))
+        text(containing: "Tap to remove").tap()
+        XCTAssertTrue(thumb.waitForNonExistence(timeout: 10))
+
+        hold(message, for: app.buttons["More reactions"])
         app.buttons["More reactions"].tap()
         XCTAssertTrue(app.buttons["🎉"].waitForExistence(timeout: 5))
         capture("more-reactions")
@@ -600,6 +615,70 @@ final class UniboxUITests: XCTestCase {
         app.buttons["Restore defaults"].tap()
         XCTAssertTrue(app.buttons["❤️, favourite 1"].waitForExistence(timeout: 5))
         capture("quick-reactions-restored")
+    }
+
+    func testDraftsRememberTheReply() throws {
+        try launch()
+        row("Alice Martin").tap()
+        let message = text(containing: "See you at eight!")
+        XCTAssertTrue(message.waitForExistence(timeout: 20))
+        hold(message, for: app.buttons["Reply"])
+        app.buttons["Reply"].tap()
+        XCTAssertTrue(app.buttons["Cancel reply"].waitForExistence(timeout: 5))
+        back()
+        // A reply without text is kept as well.
+        XCTAssertTrue(text(containing: "Draft: Reply").waitForExistence(timeout: 10))
+        capture("draft-reply-inbox")
+        row("Alice Martin").tap()
+        XCTAssertTrue(app.buttons["Cancel reply"].waitForExistence(timeout: 20))
+        capture("draft-reply")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.buttons["Cancel reply"].tap()
+        back()
+        XCTAssertTrue(text(containing: "Draft: Reply").waitForNonExistence(timeout: 10))
+    }
+
+    func testQuotesAndReaders() throws {
+        try launch()
+        let (demo, chloe, marc) = (try signIn("demo"), try signIn("messenger_1"), try signIn("messenger_2"))
+        func encoded(_ id: String) throws -> String { try XCTUnwrap(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics)) }
+        let rooms = try XCTUnwrap(call("GET", "joined_rooms", token: marc)["joined_rooms"] as? [String])
+        let room = try encoded(XCTUnwrap(rooms.first))
+        func send(_ text: String, as token: String, answering eventId: String? = nil) throws -> String {
+            var content: [String: Any] = ["msgtype": "m.text", "body": text]
+            if let eventId { content["m.relates_to"] = ["m.in_reply_to": ["event_id": eventId]] }
+            let answer = try call("PUT", "rooms/\(room)/send/m.room.message/\(UUID().uuidString)", token: token, content)
+            return try XCTUnwrap(answer["event_id"] as? String)
+        }
+        func read(_ eventId: String, as token: String) throws {
+            try call("POST", "rooms/\(room)/receipt/m.read/\(encoded(eventId))", token: token, [:])
+        }
+
+        let question = try send("Which trail do we take on Saturday?", as: marc)
+        let answer = try send("The long one", as: demo, answering: question)
+        try read(answer, as: marc)
+        try read(answer, as: chloe)
+        row("Weekend hike").tap()
+        let both = app.buttons["Read by Marc and Chloe"]
+        XCTAssertTrue(both.waitForExistence(timeout: 20))
+        capture("readers-group")
+        both.tap()
+        XCTAssertTrue(app.navigationBars["Read by"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Marc'")).firstMatch.exists)
+        capture("readers-list")
+        app.navigationBars["Read by"].buttons["Close"].tap()
+
+        // Each photo moves along with its person, also to what someone else wrote.
+        let last = try send("Then I'll bring the good map and something to eat", as: chloe, answering: answer)
+        try read(last, as: marc)
+        XCTAssertTrue(app.buttons["Read by Marc"].waitForExistence(timeout: 20))
+        XCTAssertTrue(both.waitForNonExistence(timeout: 5))
+        capture("quotes")
+
+        try launch(isDark: true)
+        row("Weekend hike").tap()
+        XCTAssertTrue(app.buttons["Read by Marc"].waitForExistence(timeout: 20))
+        capture("quotes-dark")
     }
 
     func testVoicePlayerFollowsYou() throws {

@@ -36,6 +36,8 @@ SDK, on its own threads ──> Chat, Message (values) ──> Inbox, Conversati
 
 ## Keeping it fast
 
+- A table row may be laid out at any time, which undoes changes to its cell. What moves, such as a message during a swipe,
+  moves in the row's own SwiftUI view.
 - Calls into the SDK, JSON and pictures stay off the main thread. `RowsListener` turns a page of messages into rows on the
   SDK's thread, and hands the screen only the result.
 - Views compare small things. `MessageTable` looks at `Conversation.revision` instead of every row, since it is updated for

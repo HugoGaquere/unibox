@@ -35,7 +35,7 @@ struct Chat: Identifiable, Hashable {
     /// Someone named you in a message you haven't read.
     var mentionsMe = false
     var avatar: Media?
-    /// Unsent text, shown instead of the latest message.
+    /// Unsent text, shown instead of the latest message. "Reply" when only the message to answer was chosen.
     var draft: String?
 
     /// The latest message in words, such as "Nina: Photo".
@@ -120,7 +120,7 @@ extension Chat {
         let avatarUrl = info?.avatarUrl ?? (isDirect ? info?.heroes.first?.avatarUrl : nil)
         avatar = avatarUrl.map(Media.init(avatarUrl:))
 
-        draft = (try? await room.loadComposerDraft(threadRoot: nil))?.plainText
+        draft = (try? await room.loadComposerDraft(threadRoot: nil)).flatMap(Self.text(of:))
 
         mentionsMe = (info?.numUnreadMentions ?? 0) > 0
         isLatestOwn = false
@@ -149,6 +149,14 @@ extension Chat {
     }
 }
 
+extension Chat {
+    static func text(of draft: ComposerDraft) -> String? {
+        guard draft.plainText.isEmpty else { return draft.plainText }
+        if case .reply = draft.draftType { return "Reply" }
+        return nil
+    }
+}
+
 extension Date {
     init(matrixTimestamp milliseconds: UInt64) {
         self.init(timeIntervalSince1970: TimeInterval(milliseconds) / 1000)
@@ -156,6 +164,10 @@ extension Date {
 }
 
 extension TimelineItemContent {
+    var isDeleted: Bool {
+        if case .msgLike(let content) = self, case .redacted = content.kind { true } else { false }
+    }
+
     func mentions(_ userId: String) -> Bool {
         guard case .msgLike(let content) = self, case .message(let message) = content.kind else { return false }
         return message.mentions?.userIds.contains(userId) == true

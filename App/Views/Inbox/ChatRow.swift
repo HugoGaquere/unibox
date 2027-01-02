@@ -11,7 +11,7 @@ struct ChatRow: View {
     @State private var typing: [String] = []
 
     var body: some View {
-        Button { router.open(.chat(chat.id)) } label: {
+        Button { TouchObserver.ifTapped { router.open(.chat(chat.id)) } } label: {
             Group {
                 if typeSize.isAccessibilitySize { largeLayout } else { standardLayout }
             }
@@ -120,7 +120,7 @@ struct ChatRow: View {
 
     private var preview: some View {
         Group {
-            if let draft = chat.draft, !draft.isEmpty {
+            if let draft = chat.draft {
                 Text("Draft: ").foregroundStyle(Theme.destructive) + Text(draft)
             } else if !typing.isEmpty {
                 Text(typingText(typing, isDirect: chat.isDirect)).foregroundStyle(Theme.action)

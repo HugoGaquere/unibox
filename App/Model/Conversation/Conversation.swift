@@ -62,13 +62,18 @@ final class Conversation {
             filter: filter, internalIdPrefix: nil,
             dateDividerMode: .daily, trackReadReceipts: .messageLikeEvents, reportUtds: false))
         await observe()
-        if let saved = try? await room.loadComposerDraft(threadRoot: nil) { draft.text = saved.plainText }
+        if let saved = try? await room.loadComposerDraft(threadRoot: nil) {
+            draft.text = saved.plainText
+            // What it says comes later. Until then, leaving doesn't lose it and sending works.
+            if case .reply(let eventId) = saved.draftType { draft.reply(to: .unloaded(eventId, text: "Loading message…")) }
+        }
     }
 
     /// Loads what can wait until the chat is on screen.
     func start() async {
         if rules.isBridged, rules.features == nil { Task { await bridges.update() } }
         if !chat.isDirect { Task { await loadPeople() } }
+        Task { await loadReplyTarget() }
         // The first page may contain few visible messages, so fill the screen.
         var attempts = 0
         while rows.count < 25, !hasAllHistory, attempts < 4 {
@@ -124,12 +129,37 @@ final class Conversation {
 
     func saveDraft() async {
         let text = draft.textToSave
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let isBlank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let reply = draft.replyToSave
+        if isBlank, reply == nil {
             try? await room.clearComposerDraft(threadRoot: nil)
         } else {
-            let saved = ComposerDraft(plainText: text, htmlText: nil, draftType: .newMessage, attachments: [])
+            let saved = ComposerDraft(plainText: isBlank ? "" : text, htmlText: nil,
+                                      draftType: reply.map { .reply(eventId: $0) } ?? .newMessage, attachments: [])
             try? await room.saveComposerDraft(draft: saved, threadRoot: nil)
         }
+    }
+
+    /// Finds the message that a saved draft answers, which may be far up in the chat, or gone.
+    private func loadReplyTarget() async {
+        guard let eventId = draft.replyToSave else { return }
+        if let message = messages.first(where: { $0.eventId == eventId }) { return draft.fillReply(with: message) }
+        var target = Message.unloaded(eventId, text: "Original message")
+        switch (try? await timeline.loadReplyDetails(eventIdStr: eventId))?.event() {
+        case .ready(let content, let sender, let profile, let timestamp, _):
+            target.senderId = sender
+            target.senderName = profile.nameAndAvatar.name ?? sender
+            target.isOwn = sender == room.ownUserId()
+            target.date = Date(matrixTimestamp: timestamp)
+            target.plainText = content.previewText
+            target.content = content.isDeleted ? .deleted : .text(AttributedString(target.plainText))
+        case .unavailable:
+            target.content = .deleted
+        case .pending, .error, .none:
+            // Offline, for example. The reply can still be sent.
+            break
+        }
+        draft.fillReply(with: target)
     }
 
     func show(_ error: Error) {
@@ -151,6 +181,24 @@ final class Conversation {
             return Member(id: id, name: message.senderName, avatar: message.senderAvatar)
         }
         return chat.isDirect ? Member(id: id, name: chat.name, avatar: chat.avatar) : Member(id: id, name: id)
+    }
+
+    /// Everyone known to have read a message: up to it, or further. Someone who wrote later has read it too. The time is
+    /// only known of those who stopped at this message.
+    func readers(of message: Message) -> [Message.Reader] {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return message.readers }
+        return Self.readers(ofFirst: messages[index...]).filter { !Network.isBridgeBot($0.id, for: room.ownUserId()) }
+    }
+
+    nonisolated static func readers(ofFirst messages: ArraySlice<Message>) -> [Message.Reader] {
+        guard let first = messages.first else { return [] }
+        var readers = first.readers
+        var known = Set(readers.map(\.id) + [first.senderId])
+        for message in messages.dropFirst() {
+            let writer = message.isOwn ? [] : [message.senderId]
+            for id in writer + message.readers.map(\.id) where known.insert(id).inserted { readers.append(Message.Reader(id: id)) }
+        }
+        return readers
     }
 
     /// True while a name follows an "@", in a group.
