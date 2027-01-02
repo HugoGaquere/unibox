@@ -1,3 +1,4 @@
+import CryptoKit
 import MatrixRustSDK
 import ImageIO
 import os
@@ -90,10 +91,8 @@ final class MediaLoader: @unchecked Sendable {
 
     /// Downloads a file, once, and returns where it is on this iPhone.
     func download(_ file: RemoteFile) async throws -> URL {
-        let id = file.media.url.split(separator: "/").last.map(String.init) ?? UUID().uuidString
-        let folder = Self.downloads.appending(path: id)
-        let name = file.name.replacingOccurrences(of: "/", with: "-")
-        let target = folder.appending(path: name.isEmpty ? "file" : name)
+        let target = Self.location(of: file)
+        let folder = target.deletingLastPathComponent()
         if FileManager.default.fileExists(atPath: target.path) { return target }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let handle = try await client.getMediaFile(mediaSource: file.media.source(), filename: file.name, mimeType: file.mimeType,
@@ -121,6 +120,13 @@ final class MediaLoader: @unchecked Sendable {
             try OggOpus.cafFile(fromOgg: Data(contentsOf: url), to: converted)
         }
         return converted
+    }
+
+    /// A folder for each file, named after all that identifies it. The name comes from the sender.
+    static func location(of file: RemoteFile) -> URL {
+        let id = SHA256.hash(data: Data("\(file.media.url)\n\(file.media.json ?? "")".utf8)).map { String(format: "%02x", $0) }.joined()
+        let name = file.name.replacing("/", with: "-")
+        return downloads.appending(path: id).appending(path: ["", ".", ".."].contains(name) ? "file" : name)
     }
 
     private static let downloads = URL.cachesDirectory.appending(path: "Downloads")

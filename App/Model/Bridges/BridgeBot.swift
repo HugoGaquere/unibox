@@ -13,7 +13,8 @@ struct FoundPerson: Identifiable, Hashable {
 /// What a bridge's bot answers to the commands Pip sends. The texts come from mautrix.
 enum BotReply: Equatable {
     case people([FoundPerson])
-    case chat(id: String)
+    /// `person` is who the bot says it is with.
+    case chat(id: String, person: FoundPerson?)
     case signedOut
     case failed(String)
 
@@ -28,11 +29,12 @@ enum BotReply: Equatable {
                 return FoundPerson(id: person.id, name: person.text, chatId: links.first { $0.id.hasPrefix("!") }?.id)
             })
         } else if text.hasPrefix("Created chat with ") || text.hasPrefix("You already have a direct chat with ") {
-            guard let chat = MatrixLink.all(in: html ?? "").last(where: { $0.id.hasPrefix("!") }) else {
+            let links = MatrixLink.all(in: html ?? "")
+            guard let chat = links.last(where: { $0.id.hasPrefix("!") }) else {
                 self = .failed(text)
                 return
             }
-            self = .chat(id: chat.id)
+            self = .chat(id: chat.id, person: links.first { $0.id.hasPrefix("@") }.map { FoundPerson(id: $0.id, name: $0.text) })
         } else if text.hasPrefix("You're not logged in") {
             self = .signedOut
         } else if text.contains("is not on WhatsApp") || (text.hasPrefix("Identifier ") && text.hasSuffix("not found")) {
@@ -41,6 +43,19 @@ enum BotReply: Equatable {
             self = .failed(text)
         } else {
             return nil
+        }
+    }
+
+    /// Whether this can be the answer to a search. A late answer to an earlier command may still arrive.
+    var answersSearch: Bool { if case .chat = self { false } else { true } }
+
+    /// Whether this can be the answer to starting a chat with someone. Networks know some people under two identifiers,
+    /// so the same name will do.
+    func answersStart(with wanted: FoundPerson) -> Bool {
+        switch self {
+        case .people: false
+        case .chat(_, let person): person.map { $0.id == wanted.id || $0.name == wanted.name } ?? true
+        case .signedOut, .failed: true
         }
     }
 }
@@ -90,7 +105,7 @@ final class PersonSearch {
         attempt += 1
         let current = attempt
         state = .searching
-        let reply = await ask(command)
+        let reply = await inbox.ask(command, on: network) { $0.answersSearch }
         guard current == attempt else { return }
         state = switch reply {
         case .people(let people): .found(people)
@@ -111,10 +126,10 @@ final class PersonSearch {
         attempt += 1
         let current = attempt
         state = .opening
-        let reply = await ask("start-chat \(person.id)")
+        let reply = await inbox.ask("start-chat \(person.id)", on: network) { $0.answersStart(with: person) }
         guard current == attempt else { return nil }
         switch reply {
-        case .chat(let id):
+        case .chat(let id, _):
             if await inbox.waitForChat(id) { return id }
             state = .unconfirmed
         case .signedOut: state = .failed("\(network.title) is signed out. Reconnect it first.")
@@ -123,8 +138,6 @@ final class PersonSearch {
         }
         return nil
     }
-
-    private func ask(_ command: String) async -> BotReply? { await inbox.ask(command, on: network) }
 
     private func clearResults() {
         attempt += 1

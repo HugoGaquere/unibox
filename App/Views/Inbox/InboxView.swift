@@ -78,7 +78,7 @@ struct InboxView: View {
             }
             if folder == .inbox {
                 let requests = inbox.requests.filter { network == nil || $0.network == network }
-                if !requests.isEmpty || !inbox.hiddenRequests.isEmpty {
+                if !requests.isEmpty {
                     CountRow(title: "Message requests", symbol: "person", count: requests.count) { router.open(.requests) }
                 }
                 if !inbox.invites.isEmpty {
@@ -194,6 +194,9 @@ struct InboxView: View {
                     Label("Favourites", systemImage: "star").tag(InboxSections.Folder.favourites)
                 }
                 Button("Archived", systemImage: "archivebox") { router.open(.archived) }
+                if !inbox.hiddenRequests.isEmpty {
+                    Button("Hidden requests", systemImage: "eye.slash") { router.open(.hiddenRequests) }
+                }
             } label: {
                 Label("Filter", systemImage: "line.3.horizontal.decrease")
             }

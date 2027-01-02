@@ -115,7 +115,7 @@ extension Message {
                                 size: file.info?.size.map { Int($0) }, caption: file.caption)
             case .location:
                 content = .attachment(symbol: "mappin.and.ellipse", title: "Location")
-            case .notice(let notice) where Network.isBridgeBot(event.sender):
+            case .notice(let notice) where Network.isBridgeBot(event.sender, for: ownUserId):
                 content = .bridgeNotice(message.body)
                 html = notice.formatted?.body
             case .notice:
@@ -160,7 +160,7 @@ extension Message {
             case .sent, .none: sendState = .sent
             }
             readAt = event.readReceipts
-                .filter { $0.key != ownUserId && !Network.isBridgeBot($0.key) }
+                .filter { $0.key != ownUserId && !Network.isBridgeBot($0.key, for: ownUserId) }
                 .compactMap(\.value.timestamp).max().map(Date.init(matrixTimestamp:))
         }
     }

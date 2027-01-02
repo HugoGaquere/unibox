@@ -123,7 +123,10 @@ struct AttachmentPreview: View {
             .navigationTitle("Send to \(chat.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") {
+                    dismiss()
+                    attachments.forEach { $0.delete() }
+                } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") {
                         dismiss()

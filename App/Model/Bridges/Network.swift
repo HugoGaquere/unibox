@@ -30,9 +30,10 @@ enum Network: String, CaseIterable, Identifiable, Hashable {
     }
 
     /// Works out the network from the people in a chat. Bridges name their bot `@whatsappbot:server`
-    /// and the contacts they mirror `@whatsapp_<id>:server`.
-    static func detect(userIds: [String]) -> Network {
-        for userId in userIds {
+    /// and the contacts they mirror `@whatsapp_<id>:server`. Anyone can pick such a name on another server, so only
+    /// accounts on your own server count.
+    static func detect(userIds: [String], for ownUserId: String) -> Network {
+        for userId in userIds where server(of: userId) == server(of: ownUserId) {
             guard let localpart = localpart(of: userId) else { continue }
             for network in allCases where network != .matrix {
                 if localpart == "\(network.rawValue)bot" || localpart.hasPrefix("\(network.rawValue)_") {
@@ -43,9 +44,9 @@ enum Network: String, CaseIterable, Identifiable, Hashable {
         return .matrix
     }
 
-    /// True for the bot that runs a bridge, as opposed to a contact it mirrors.
-    static func isBridgeBot(_ userId: String) -> Bool {
-        guard let localpart = localpart(of: userId) else { return false }
+    /// True for the bot that runs a bridge on your own server, as opposed to a contact it mirrors.
+    static func isBridgeBot(_ userId: String, for ownUserId: String) -> Bool {
+        guard let localpart = localpart(of: userId), server(of: userId) == server(of: ownUserId) else { return false }
         return allCases.contains { $0 != .matrix && localpart == "\($0.rawValue)bot" }
     }
 
@@ -73,5 +74,10 @@ enum Network: String, CaseIterable, Identifiable, Hashable {
 
     private static func localpart(of userId: String) -> Substring? {
         userId.hasPrefix("@") ? userId.dropFirst().prefix { $0 != ":" } : nil
+    }
+
+    /// Everything after the first colon: a port belongs to the server's name.
+    private static func server(of userId: String) -> Substring? {
+        userId.firstIndex(of: ":").map { userId[userId.index(after: $0)...] }
     }
 }

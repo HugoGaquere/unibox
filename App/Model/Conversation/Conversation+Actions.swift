@@ -48,16 +48,17 @@ extension Conversation {
             .withMentions(mentions: Mentions(userIds: Array(Set(used.map(\.userId))), room: false))
     }
 
-    /// Sends a command to a bridge's bot, in its own chat, and waits for the answer. Nil when there was none.
-    func ask(_ command: String, seconds: Double = 20) async throws -> BotReply? {
+    /// Sends a command to a bridge's bot, in its own chat, and waits for an answer that fits. Nil when there was none.
+    func ask(_ command: String, seconds: Double = 20, accepting fits: (BotReply) -> Bool) async throws -> BotReply? {
+        let ownUserId = room.ownUserId()
         let known = Set(messages.compactMap(\.eventId))
         _ = try await timeline.send(msg: Self.message(command, mentions: []))
         let deadline = Date.now.addingTimeInterval(seconds)
         while Date.now < deadline {
             try await Task.sleep(for: .milliseconds(150))
-            for message in messages where Network.isBridgeBot(message.senderId) {
+            for message in messages where Network.isBridgeBot(message.senderId, for: ownUserId) {
                 guard let eventId = message.eventId, !known.contains(eventId),
-                      let reply = BotReply(text: message.plainText, html: message.html) else { continue }
+                      let reply = BotReply(text: message.plainText, html: message.html), fits(reply) else { continue }
                 return reply
             }
         }
@@ -101,7 +102,7 @@ extension Conversation {
                 self.draft.finishReply()
                 try await handle.join()
                 // The SDK keeps its own copy until the upload succeeds.
-                try? FileManager.default.removeItem(at: attachment.url)
+                attachment.delete()
             }
         }
     }
@@ -191,9 +192,10 @@ extension Conversation {
             guard case .msgLike(let content) = event.content, case .message(let original) = content.kind else {
                 throw ActionError("This message can't be forwarded.")
             }
-            if case .text(let text) = original.msgType, !message.mentions.isEmpty {
-                // The people it names aren't in the other chat.
-                copies.append(try messageEventContentNew(msgtype: .text(content: TextMessageContent(body: text.body, formatted: nil))))
+            if case .text = message.content {
+                // What was on screen, without anything Pip doesn't show: the message may have been edited since, its
+                // hidden formatting may say something else, and the people it names aren't in the other chat.
+                copies.append(try messageEventContentNew(msgtype: .text(content: TextMessageContent(body: message.plainText, formatted: nil))))
             } else {
                 copies.append(try messageEventContentNew(msgtype: original.msgType))
             }

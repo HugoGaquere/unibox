@@ -12,6 +12,8 @@ final class AppModel {
     }
 
     private(set) var phase: Phase = .launching
+    /// Set when signing out worked here, but the server couldn't be told.
+    var hasSessionLeftOnServer = false
     /// Kept here rather than in a screen, so that anything that leads into the app can open a chat.
     let router = Router()
     /// Keeps playing while you move through the app.
@@ -21,6 +23,7 @@ final class AppModel {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
+        Attachment.deleteLeftovers()
         #if DEBUG
         // Lets CI open the real inbox for a screenshot. Not compiled into the app you install.
         let environment = ProcessInfo.processInfo.environment
@@ -62,13 +65,18 @@ final class AppModel {
 
     func signOut() async {
         player.stop()
+        var isEnded = true
         if case .signedIn(let account, let inbox) = phase {
             phase = .launching
             await inbox.close()
-            await account.signOut()
+            isEnded = await account.signOut()
+        } else if let stored = SessionStore.load() {
+            phase = .launching
+            isEnded = await MatrixAccount.signOut(stored)
         }
         SessionStore.clear()
         router.reset()
+        hasSessionLeftOnServer = !isEnded
         phase = .signedOut
     }
 

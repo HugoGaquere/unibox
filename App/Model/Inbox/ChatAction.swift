@@ -1,8 +1,18 @@
 /// Something you can do with a chat from a swipe or a menu. Each has one name, symbol and effect, wherever it appears.
-enum ChatAction: CaseIterable, Identifiable {
+enum ChatAction: String, CaseIterable, Identifiable {
     case read, favourite, mute, archive
 
     var id: Self { self }
+
+    /// What to call it where no chat is at hand, such as in Settings.
+    var name: String {
+        switch self {
+        case .read: "Mark read or unread"
+        case .favourite: "Favourite"
+        case .mute: "Mute"
+        case .archive: "Archive"
+        }
+    }
 
     /// Names what would happen, which depends on the chat.
     func title(for chat: Chat) -> String {

@@ -6,6 +6,7 @@ import Observation
 @Observable
 final class BridgeChats {
     private var conversations: [Network: Conversation] = [:]
+    @ObservationIgnored private var latestQuestion: [Network: Task<BotReply?, Never>] = [:]
     @ObservationIgnored private var isWatching = false
     @ObservationIgnored private var hasNewChats = false
 
@@ -31,12 +32,22 @@ final class BridgeChats {
 
     /// The trouble a bridge last reported, unless it also reported that it was over.
     func reportedProblem(with network: Network) -> NetworkProblem? {
-        conversations[network].flatMap { NetworkProblem.latest(in: $0.messages) }
+        guard let conversation = conversations[network] else { return nil }
+        let ownUserId = conversation.room.ownUserId()
+        return NetworkProblem.latest(in: conversation.messages) { Network.isBridgeBot($0, for: ownUserId) }
     }
 
-    /// Sends a command to a network's bot. Nil when there was no answer.
-    func ask(_ command: String, on network: Network) async -> BotReply? {
-        try? await conversations[network]?.ask(command)
+    /// Sends a command to a network's bot. Nil when there was no answer that fits. A bot doesn't say which command it
+    /// answers, so they go one at a time.
+    func ask(_ command: String, on network: Network, accepting fits: @escaping (BotReply) -> Bool) async -> BotReply? {
+        guard let conversation = conversations[network] else { return nil }
+        let previous = latestQuestion[network]
+        let question = Task {
+            _ = await previous?.value
+            return try? await conversation.ask(command, accepting: fits)
+        }
+        latestQuestion[network] = question
+        return await question.value
     }
 
     func close() {

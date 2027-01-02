@@ -21,7 +21,7 @@ struct NetworkProblem: Equatable {
     }
 
     /// The problem that still stands after these messages from a bridge's own chat, oldest first.
-    static func latest(in messages: [Message], botIs isBot: (String) -> Bool = Network.isBridgeBot) -> NetworkProblem? {
+    static func latest(in messages: [Message], botIs isBot: (String) -> Bool) -> NetworkProblem? {
         for message in messages.reversed() where isBot(message.senderId) {
             if let report = parse(message.plainText, date: message.date) { return report }
         }

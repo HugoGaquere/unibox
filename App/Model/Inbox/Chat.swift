@@ -75,7 +75,8 @@ extension Chat {
 
         id = room.id()
         name = info?.displayName ?? room.displayName() ?? "Unnamed chat"
-        network = Network.detect(userIds: people)
+        let ownUserId = room.ownUserId()
+        network = Network.detect(userIds: people, for: ownUserId)
         unreadCount = Int(max(info?.numUnreadMessages ?? 0, info?.notificationCount ?? 0))
         isMarkedUnread = info?.isMarkedUnread ?? false
         isFavourite = info?.isFavourite ?? false
@@ -84,12 +85,14 @@ extension Chat {
         isMuted = (try? await notifications.getUserDefinedRoomNotificationMode(roomId: room.id())) == .mute
         isInvite = info?.membership == .invited
         let others = info?.heroes.map(\.userId) ?? []
-        isBridgeChat = !others.isEmpty && others.allSatisfy(Network.isBridgeBot) && info?.serviceMembers.isEmpty != false
+        // Commands go to this chat, so nobody else may be in it.
+        isBridgeChat = !others.isEmpty && others.allSatisfy { Network.isBridgeBot($0, for: ownUserId) }
+            && info?.serviceMembers.isEmpty != false && (info?.activeMembersCount ?? 0) <= 2
         // Every bridged chat includes the bridge's bot, which the SDK only counts once it has loaded the members.
         let bots = max(Int(info?.activeServiceMembersCount ?? 0), network != .matrix && !isBridgeChat ? 1 : 0)
         memberCount = max(0, Int(info?.activeMembersCount ?? 0) - bots)
         isDirect = memberCount <= 2
-        contactId = isDirect && network != .matrix && !isBridgeChat ? others.first { !Network.isBridgeBot($0) } : nil
+        contactId = isDirect && network != .matrix && !isBridgeChat ? others.first { !Network.isBridgeBot($0, for: ownUserId) } : nil
         // A bridged one-to-one chat often has no picture of its own, so fall back to the contact's.
         let avatarUrl = info?.avatarUrl ?? (isDirect ? info?.heroes.first?.avatarUrl : nil)
         avatar = avatarUrl.map(Media.init(avatarUrl:))
@@ -102,7 +105,7 @@ extension Chat {
         case .remote(let timestamp, _, let isOwn, let profile, let content):
             isLatestOwn = isOwn
             // The count leaves out muted chats.
-            if unreadCount > 0, !isOwn, content.mentions(room.ownUserId()) { mentionsMe = true }
+            if unreadCount > 0, !isOwn, content.mentions(ownUserId) { mentionsMe = true }
             previewAuthor = isOwn ? "You" : isDirect ? nil : profile.nameAndAvatar.name?.firstWord
             previewText = content.previewText
             previewSymbol = content.previewSymbol

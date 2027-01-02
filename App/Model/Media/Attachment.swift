@@ -35,6 +35,7 @@ struct Attachment: Identifiable {
     static func load(_ item: PhotosPickerItem) async throws -> Attachment {
         if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
             guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw unreadable }
+            defer { try? FileManager.default.removeItem(at: movie.url.deletingLastPathComponent()) }
             return try await video(movie.url)
         }
         guard let data = try await item.loadTransferable(type: Data.self) else { throw unreadable }
@@ -70,6 +71,8 @@ struct Attachment: Identifiable {
         export.outputURL = output
         export.outputFileType = .mp4
         export.shouldOptimizeForNetworkUse = true
+        // Leaves out where the video was taken. Photos lose it when they are drawn again.
+        export.metadataItemFilter = .forSharing()
         await export.export()
         guard export.status == .completed else { throw export.error ?? unreadable }
 
@@ -98,10 +101,21 @@ struct Attachment: Identifiable {
         return Attachment(kind: .file, url: copy, mimeType: type, size: fileSize(copy))
     }
 
+    /// Call when it won't be sent after all.
+    func delete() { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+    /// Deletes what was prepared and never sent, for example because Pip was closed.
+    static func deleteLeftovers() {
+        for folder in [outgoing, picked, VoiceRecorder.recordings] { try? FileManager.default.removeItem(at: folder) }
+    }
+
+    private static let outgoing = URL.temporaryDirectory.appending(path: "outgoing")
+    fileprivate static let picked = URL.temporaryDirectory.appending(path: "picked")
+
     private static let unreadable = ActionError("This item can't be read.")
 
     private static func temporaryFolder() throws -> URL {
-        let folder = URL.temporaryDirectory.appending(path: "outgoing/\(UUID().uuidString)")
+        let folder = outgoing.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }
@@ -123,7 +137,7 @@ private struct PickedMovie: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .movie) { received in
             // The received file disappears when this returns.
-            let folder = URL.temporaryDirectory.appending(path: "picked/\(UUID().uuidString)")
+            let folder = Attachment.picked.appending(path: UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let copy = folder.appending(path: received.file.lastPathComponent)
             try FileManager.default.copyItem(at: received.file, to: copy)

@@ -17,6 +17,8 @@ final class BridgeInfo {
     /// Remembers the latest answers, so that chats are right from the start, also without a connection.
     @ObservationIgnored private let cache: URL?
     @ObservationIgnored private var position: String?
+    /// The chats the server described since Pip started.
+    @ObservationIgnored private var described: Set<String> = []
     @ObservationIgnored private var latestUpdate: Task<Void, Never>?
 
     private struct Saved: Codable {
@@ -37,6 +39,12 @@ final class BridgeInfo {
     /// What a chat's network allows.
     func rules(for chat: Chat) -> ChatRules {
         ChatRules(isBridged: chat.network != .matrix && !chat.isBridgeChat, features: features[chat.id])
+    }
+
+    /// Whether a chat is a request, asking the server first if it was never described.
+    func isRequest(_ chatId: String) async -> Bool {
+        if features[chatId] == nil, !requests.contains(chatId), !described.contains(chatId) { await update() }
+        return requests.contains(chatId)
     }
 
     /// Returns once everything that had changed before this call is known, or couldn't be fetched.
@@ -60,6 +68,7 @@ final class BridgeInfo {
         var saved = position == nil ? Saved(features: [:], requests: []) : Saved(features: features, requests: requests)
         position = changes.pos
         for (roomId, room) in changes.rooms ?? [:] {
+            described.insert(roomId)
             for event in room.requiredState ?? [] {
                 if let features = event.features { saved.features[roomId] = features }
                 if let isRequest = event.isRequest {

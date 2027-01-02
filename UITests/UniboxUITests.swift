@@ -143,6 +143,21 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(chat("Studio Nord").waitForNonExistence(timeout: 5))
         app.buttons["Undo"].tap()
         XCTAssertTrue(chat("Studio Nord").waitForExistence(timeout: 10))
+
+        func button(_ start: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
+        app.buttons["Settings"].tap()
+        button("Inbox").tap()
+        button("Swipe actions").tap()
+        XCTAssertTrue(button("Swipe left, first action, Archive").waitForExistence(timeout: 5))
+        capture("swipe-settings")
+        button("Swipe left, second action, Mute").tap()
+        XCTAssertTrue(app.buttons["Favourite"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Archive"].exists)
+        capture("swipe-picker")
+        app.buttons["Favourite"].tap()
+        XCTAssertTrue(button("Swipe left, second action, Favourite").waitForExistence(timeout: 5))
+        app.buttons["Restore defaults"].tap()
+        XCTAssertTrue(button("Swipe left, second action, Mute").waitForExistence(timeout: 5))
     }
 
     func testAppIcon() {
@@ -467,6 +482,27 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10))
         capture("request-hidden")
         app.buttons["Undo"].tap()
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+
+        // Without a request waiting, the inbox doesn't mention them. Hidden ones are in the filter menu.
+        request.tap()
+        XCTAssertTrue(app.buttons["Hide in Pip"].waitForExistence(timeout: 20))
+        app.buttons["Hide in Pip"].tap()
+        XCTAssertTrue(app.staticTexts["No message requests"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Filter"].waitForExistence(timeout: 10))
+        XCTAssertFalse(entry.exists)
+        capture("inbox-no-requests")
+        app.buttons["Filter"].tap()
+        XCTAssertTrue(app.buttons["Hidden requests"].waitForExistence(timeout: 5))
+        capture("filter-menu")
+        app.buttons["Hidden requests"].tap()
+        XCTAssertTrue(app.buttons["Move back to requests"].waitForExistence(timeout: 10))
+        app.buttons["Move back to requests"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+
         XCTAssertTrue(request.waitForExistence(timeout: 10))
         request.tap()
         XCTAssertTrue(app.buttons["Accept"].waitForExistence(timeout: 20))

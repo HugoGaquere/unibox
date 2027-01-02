@@ -7,6 +7,7 @@ struct MatrixAccount {
     let stored: StoredSession
 
     static func signIn(server: String, username: String, password: String) async throws -> MatrixAccount {
+        guard !isInsecure(server) else { throw insecureServer }
         let storeId = UUID().uuidString
         let storeKey = randomKey()
         do {
@@ -14,6 +15,8 @@ struct MatrixAccount {
                 .serverNameOrHomeserverUrl(serverNameOrUrl: server)
                 .slidingSyncVersionBuilder(versionBuilder: .discover)
                 .build()
+            // The server's name may lead to another address.
+            guard !isInsecure(client.homeserver()) else { throw insecureServer }
             try await client.login(username: username, password: password,
                                    initialDeviceName: "Pip on iPhone", deviceId: nil)
             let stored = StoredSession(session: try client.session(), storeId: storeId, storeKey: storeKey)
@@ -32,11 +35,49 @@ struct MatrixAccount {
         return MatrixAccount(client: client, stored: stored)
     }
 
-    func signOut() async {
-        try? await client.logout()
-        MediaLoader.clearDownloads()
-        Self.deleteStore(stored.storeId)
+    /// Deletes everything from this iPhone. Returns false when the server couldn't be told, and still knows the session.
+    @discardableResult
+    func signOut() async -> Bool {
+        let isEnded: Bool
+        do {
+            try await client.logout()
+            isEnded = true
+        } catch {
+            isEnded = false
+        }
+        Self.deleteData(of: stored)
+        return isEnded
     }
+
+    /// The same for a session that can't be opened, which the SDK therefore can't end.
+    static func signOut(_ stored: StoredSession) async -> Bool {
+        deleteData(of: stored)
+        let server = stored.homeserverUrl.hasSuffix("/") ? String(stored.homeserverUrl.dropLast()) : stored.homeserverUrl
+        guard let url = URL(string: "\(server)/_matrix/client/v3/logout") else { return false }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(stored.accessToken)", forHTTPHeaderField: "Authorization")
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    private static func deleteData(of stored: StoredSession) {
+        MediaLoader.clearDownloads()
+        Attachment.deleteLeftovers()
+        deleteStore(stored.storeId)
+    }
+
+    /// Whether anyone on the way could read the password. The tests' own server is on the same machine.
+    static func isInsecure(_ server: String) -> Bool {
+        guard server.lowercased().hasPrefix("http://") else { return false }
+        #if DEBUG
+        return URL(string: server)?.host() != "localhost"
+        #else
+        return true
+        #endif
+    }
+
+    private static let insecureServer = ActionError("Pip needs a secure connection. Use an address that starts with https://.")
 
     // MARK: - Storage
 
