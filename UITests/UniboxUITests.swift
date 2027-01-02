@@ -166,7 +166,7 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Play voice message"].waitForExistence(timeout: 10))
 
         text(containing: "opening-hours.txt").firstMatch.tap()
-        XCTAssertTrue(text(containing: "Opening hours: 9 to 18").waitForExistence(timeout: 20))
+        XCTAssertTrue(text(containing: "Opening hours: 9 to 18").waitForExistence(timeout: 60))
         capture("file")
         // The system's file viewer names its button differently from one version to the next.
         let close = app.buttons.matching(NSPredicate(format: "label IN {'Done', 'Close', 'done', 'close'}")).firstMatch

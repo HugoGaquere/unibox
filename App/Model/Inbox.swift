@@ -35,6 +35,7 @@ final class Inbox {
     @ObservationIgnored private var runningSince = Date.distantPast
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var isWatchingBridges = false
+    @ObservationIgnored private var hasNewChats = false
     private static let log = Logger(subsystem: "io.github.hugogaquere.unibox", category: "sync")
     // Dropping a handle ends its subscription, so they are kept for as long as the inbox lives.
     @ObservationIgnored private var handles: [TaskHandle] = []
@@ -145,14 +146,19 @@ final class Inbox {
     }
 
     private func watchBridges() async {
+        // A bridge's chat may arrive while the others are being opened, so look again afterwards.
+        hasNewChats = true
         guard !isWatchingBridges else { return }
         isWatchingBridges = true
         defer { isWatchingBridges = false }
-        for network in Network.allCases where bridgeConversations[network] == nil {
-            guard let chat = bridgeChat(for: network), let room = try? roomList.room(roomId: chat.id),
-                  let conversation = try? await Conversation(chat: chat, room: room, bridges: bridges) else { continue }
-            bridgeConversations[network] = conversation
-            await conversation.loadHistory()
+        while hasNewChats {
+            hasNewChats = false
+            for network in Network.allCases where bridgeConversations[network] == nil {
+                guard let chat = bridgeChat(for: network), let room = try? roomList.room(roomId: chat.id),
+                      let conversation = try? await Conversation(chat: chat, room: room, bridges: bridges) else { continue }
+                bridgeConversations[network] = conversation
+                await conversation.loadHistory()
+            }
         }
     }
 

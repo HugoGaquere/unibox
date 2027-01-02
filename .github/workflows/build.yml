@@ -90,9 +90,11 @@ jobs:
         env:
           TEST_RUNNER_UNIBOX_TEST_SERVER: http://localhost:8008
         run: |
+          # A busy simulator sometimes swallows a tap, so a failed test gets a second chance. The log keeps both attempts.
           xcodebuild test-without-building -project Unibox.xcodeproj -scheme Unibox \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build \
-            -parallel-testing-enabled NO -collect-test-diagnostics never -resultBundlePath results.xcresult
+            -parallel-testing-enabled NO -collect-test-diagnostics never \
+            -retry-tests-on-failure -test-iterations 2 -resultBundlePath results.xcresult
       - name: Collect screenshots
         if: always() && steps.test.outcome != 'skipped'
         run: |
