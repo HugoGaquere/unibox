@@ -16,7 +16,8 @@ Inbox
 - Swipe a chat to mark it as read or unread, mute it or archive it
 - `Draft:` shown for unfinished messages, and who is typing
 - Invitations to accept or decline
-- Message requests from people you aren't connected with: accept, hide, or answer in the network's own app
+- Message requests from people you aren't connected with: accept, hide, or answer in the network's own app. The inbox only
+  mentions them when one is waiting; hidden ones are in the filter menu
 - Start a new chat, by phone number or by name
 
 Search
