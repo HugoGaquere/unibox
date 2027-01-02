@@ -44,6 +44,15 @@ struct InboxView: View {
         } message: {
             Text("Check that \(router.missingApp?.title ?? "") is installed.")
         }
+        .onAppear {
+            router.prepare = { [inbox] route in
+                switch route {
+                case .chat(let id): await inbox.prepareConversation(id)
+                case .message(let chatId, let eventId): await inbox.prepareConversation(chatId, at: eventId)
+                default: break
+                }
+            }
+        }
         .onChange(of: inbox.connection) { old, new in
             if old != .offline, new == .offline { AccessibilityNotification.Announcement("You're offline").post() }
         }
