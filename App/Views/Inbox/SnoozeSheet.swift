@@ -87,6 +87,7 @@ private struct SnoozeTimeForm: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Snooze", systemImage: "checkmark", action: save)
+                    .accessibilityIdentifier("confirm-snooze")
                     .modifier(ConfirmStyle())
                     .disabled(isPast)
             }

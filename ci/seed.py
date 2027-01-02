@@ -67,6 +67,7 @@ named = {"msgtype": "m.text", "body": "@Demo can you drive?", "format": "org.mat
 chat(tokens, "whatsappbot", [], [("whatsappbot", "You're logged in")], is_portal=False)
 chat(tokens, "messengerbot", [], [("messengerbot", "You're logged in")], is_portal=False)
 chat(tokens, "instagrambot", ["instagram_2"],
+     [("instagram_2", f"Trail number {n}") for n in range(1, 25)] +
      [("instagram_2", reel_preview), ("demo", "We have to go there"), ("instagram_2", reel), ("demo", "That water!")])
 chat(tokens, "whatsappbot", ["whatsapp_3"], [("whatsapp_3", f"Message number {n}") for n in range(1, 121)])
 chat(tokens, "sam", [], [("sam", "The new server is up")])

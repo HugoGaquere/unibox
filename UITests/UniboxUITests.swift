@@ -35,7 +35,8 @@ final class UniboxUITests: XCTestCase {
     private func row(_ name: String) -> XCUIElement {
         let row = chat(name)
         _ = row.waitForExistence(timeout: 5)
-        for _ in 0..<8 where !row.exists || row.frame.maxY > app.frame.height - 120 {
+        for _ in 0..<8 {
+            if row.exists, row.frame.maxY <= app.frame.height - 120 { break }
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: .slow, thenHoldForDuration: 0.2)
         }
@@ -147,7 +148,9 @@ final class UniboxUITests: XCTestCase {
     func testSnooze() throws {
         try forgetChatSettings()
         try launch()
-        row("Studio Nord").press(forDuration: 1.2)
+        row("Studio Nord").tap()
+        XCTAssertTrue(app.navigationBars.buttons["More"].waitForExistence(timeout: 20))
+        app.navigationBars.buttons["More"].tap()
         XCTAssertTrue(app.buttons["Snooze"].waitForExistence(timeout: 5))
         app.buttons["Snooze"].tap()
         XCTAssertTrue(button("Tomorrow").waitForExistence(timeout: 5))
@@ -155,10 +158,14 @@ final class UniboxUITests: XCTestCase {
         button("Tomorrow").tap()
         XCTAssertTrue(app.navigationBars["Snooze until"].waitForExistence(timeout: 5))
         capture("snooze-time")
-        app.navigationBars["Snooze until"].buttons["Snooze"].tap()
+        // The back button is also labelled "Snooze".
+        app.navigationBars["Snooze until"].buttons["confirm-snooze"].tap()
         // The system only asks the first time.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.navigationBars["Snooze until"].waitForNonExistence(timeout: 10))
+        back()
+        XCTAssertTrue(app.buttons["Filter"].waitForExistence(timeout: 10))
         XCTAssertTrue(chat("Studio Nord").waitForNonExistence(timeout: 10))
 
         app.buttons["Filter"].tap()
@@ -203,8 +210,9 @@ final class UniboxUITests: XCTestCase {
         (toggle.switches.firstMatch.exists ? toggle.switches.firstMatch : toggle).tap()
         XCTAssertEqual(toggle.value as? String, "1")
         capture("privacy")
-        back()
-        app.buttons["Close"].tap()
+        // The inbox navigation bar is also in the accessibility tree, behind the sheet.
+        app.navigationBars["Privacy"].buttons.firstMatch.tap()
+        app.navigationBars["Settings"].buttons["Close"].tap()
 
         row("Alice Martin").tap()
         XCTAssertTrue(app.buttons["Change"].waitForExistence(timeout: 20))
@@ -252,17 +260,18 @@ final class UniboxUITests: XCTestCase {
         // Out of sight it stops.
         app.buttons["Play reel"].tap()
         XCTAssertTrue(app.buttons["Pause reel"].waitForExistence(timeout: 20))
-        let composer = app.descendants(matching: .any)["composer"].firstMatch
-        composer.tap()
-        composer.typeText("One\nTwo\nThree\nFour\nFive")
-        app.buttons["Send"].tap()
-        for _ in 0..<2 {
-            composer.typeText("One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight")
-            app.buttons["Send"].tap()
+        // The test Instagram bridge is signed out, so scroll up into history without sending anything.
+        let oldest = text(containing: "Trail number 1,")
+        for _ in 0..<6 {
+            if oldest.exists && oldest.isHittable { break }
+            app.tables["messages"].swipeDown(velocity: .fast)
         }
+        XCTAssertTrue(oldest.isHittable)
+        XCTAssertFalse(app.buttons["Pause reel"].exists && app.buttons["Pause reel"].isHittable)
         capture("reel-out-of-sight")
-        for _ in 0..<5 where !app.buttons["Play reel"].isHittable { app.tables["messages"].swipeDown(velocity: .slow) }
+        app.buttons["Latest messages"].tap()
         XCTAssertTrue(app.buttons["Play reel"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Play reel"].isHittable)
     }
 
     func testTranscript() throws {

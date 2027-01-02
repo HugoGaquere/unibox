@@ -505,8 +505,9 @@ final class ServerTests: XCTestCase {
         let inbox = try await Inbox(account: account)
         await inbox.resume()
         let nina = try await open("Nina Roy", in: inbox)
-        try await wait("both reels") { self.messages(nina).count { $0.post?.kind == .reel } == 2 }
-        let (preview, reel) = (messages(nina)[0], messages(nina)[2])
+        func message(_ name: String) -> Message? { messages(nina).first { $0.post?.url.path().contains(name) == true } }
+        try await wait("both reels") { message("Abc123") != nil && message("Def456") != nil }
+        let (preview, reel) = (try XCTUnwrap(message("Def456")), try XCTUnwrap(message("Abc123")))
         XCTAssertEqual(preview.content.kind, "image")
         XCTAssertEqual(preview.plainText, "@northtrails\nSunrise above the clouds")
         XCTAssertEqual(reel.plainText, "Reel")
