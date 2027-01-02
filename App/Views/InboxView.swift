@@ -108,7 +108,7 @@ struct InboxView: View {
         .modifier(EdgeBar(edge: .top, background: Theme.canvas) {
             VStack(spacing: 4) {
                 NetworkFilter(networks: inbox.networks, selection: $network)
-                MiniPlayer { router.open($0) }.padding(.horizontal, 16).padding(.bottom, 6)
+                MiniPlayer { router.open($0) }.padding(.horizontal, 20).padding(.bottom, 6)
             }
         })
     }

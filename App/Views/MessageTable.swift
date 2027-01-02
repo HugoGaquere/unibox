@@ -12,6 +12,8 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
     let scrollToLatest: Int
     /// What lies over the list's ends: the title, the message box and the keyboard. Messages scroll behind them.
     let covered: EdgeInsets
+    /// Rows that change size for another reason than their message. They are measured again when their value changes.
+    let resized: [String: String]
     let onLatestVisible: (Bool) -> Void
     let onReachOldest: () -> Void
     /// Whether a swipe to the right replies to this row.
@@ -53,6 +55,7 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
         private var source: UITableViewDiffableDataSource<Int, String>?
         private var rows: [String: ConversationRow] = [:]
         private var order: [String] = []
+        private var resized: [String: String] = [:]
         private var scrollRequest = 0
         private var focusedRowId: String?
         private var reportedLatestVisible: Bool?
@@ -98,9 +101,10 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
             }
             let newOrder = parent.rows.reversed().map(\.id)
             let newRows = Dictionary(parent.rows.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-            guard newOrder != order || newRows != rows else { return }
+            guard newOrder != order || newRows != rows || parent.resized != resized else { return }
 
-            let changed = newOrder.filter { id in rows[id].map { $0 != newRows[id] } ?? false }
+            let changed = newOrder.filter { id in rows[id].map { $0 != newRows[id] || resized[id] != parent.resized[id] } ?? false }
+            resized = parent.resized
             let isFirstLoad = order.isEmpty && !newOrder.isEmpty
             let isFocusing = parent.focusedRowId != nil && parent.focusedRowId != focusedRowId
             focusedRowId = parent.focusedRowId
@@ -291,7 +295,8 @@ final class MessageTableView: UIView {
         if #available(iOS 26, *) {
             for effect in [table.topEdgeEffect, table.bottomEdgeEffect] { effect.isHidden = true }
         }
-        fade.colors = [0, 1, 1, 0].map { UIColor(white: 0, alpha: $0).cgColor }
+        // What passes under the title stays faintly visible, without getting in the way of the name.
+        fade.colors = [0, 0.15, 1, 1, 0].map { UIColor(white: 0, alpha: $0).cgColor }
         layer.mask = fade
     }
 
@@ -308,7 +313,7 @@ final class MessageTableView: UIView {
         fade.frame = bounds
         // Nothing shows behind the clock. Behind the message box, which is glass, messages stay visible for a while.
         let boxTop = bounds.height - covered.bottom
-        fade.locations = [covered.top * 0.5, covered.top, boxTop, max(boxTop, min(boxTop + 110, bounds.height))]
+        fade.locations = [covered.top * 0.4, max(0, covered.top - 12), covered.top + 8, boxTop, max(boxTop, min(boxTop + 110, bounds.height))]
             .map { NSNumber(value: Double($0 / bounds.height)) }
         CATransaction.commit()
     }

@@ -70,15 +70,13 @@ struct ImageViewer: View {
         if let image {
             ZoomView(image: image, zoomRequest: zoomRequest, isAnimated: !reduceMotion, isZoomed: $isZoomed) {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { showsControls.toggle() }
-            }
-            .simultaneousGesture(DragGesture(minimumDistance: 20).onChanged { value in
-                if !isZoomed, drag != 0 || value.translation.height > abs(value.translation.width) { drag = max(0, value.translation.height) }
-            }.onEnded { value in
-                guard drag > 0 else { return }
-                if drag > 120 || value.predictedEndTranslation.height > 400 { dismiss() } else {
+            } onDrag: { distance in
+                drag = max(0, distance)
+            } onRelease: { speed in
+                if drag > 120 || (drag > 20 && speed > 800) { dismiss() } else {
                     withAnimation(reduceMotion ? nil : .spring(duration: 0.3)) { drag = 0 }
                 }
-            })
+            }
             .accessibilityElement()
             .accessibilityLabel("Photo from \(photo.title), \(photo.date.formatted(date: .abbreviated, time: .shortened))")
             .accessibilityAddTraits(.isImage)
@@ -172,6 +170,9 @@ private struct ZoomView: UIViewRepresentable {
     let isAnimated: Bool
     @Binding var isZoomed: Bool
     let onTap: () -> Void
+    /// A drag down while the photo isn't zoomed, and its speed once the finger lifts.
+    let onDrag: (CGFloat) -> Void
+    let onRelease: (CGFloat) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -184,6 +185,10 @@ private struct ZoomView: UIViewRepresentable {
         once.require(toFail: twice)
         view.addGestureRecognizer(twice)
         view.addGestureRecognizer(once)
+        let drag = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.dragged))
+        drag.maximumNumberOfTouches = 1
+        drag.delegate = context.coordinator
+        view.addGestureRecognizer(drag)
         return view
     }
 
@@ -198,7 +203,7 @@ private struct ZoomView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UIScrollViewDelegate {
+    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         var parent: ZoomView
         var zoomRequest: Int
 
@@ -221,6 +226,27 @@ private struct ZoomView: UIViewRepresentable {
         }
 
         @objc func tappedOnce() { parent.onTap() }
+
+        @objc func dragged(_ pan: UIPanGestureRecognizer) {
+            // Measured in the window, because the photo itself follows the finger.
+            switch pan.state {
+            case .changed: parent.onDrag(pan.translation(in: nil).y)
+            case .ended: parent.onRelease(pan.velocity(in: nil).y)
+            case .cancelled, .failed: parent.onRelease(0)
+            default: break
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view as? ZoomingImageView else { return true }
+            let velocity = pan.velocity(in: view)
+            return view.zoomScale <= 1.01 && velocity.y > abs(velocity.x)
+        }
+
+        /// The photo's own scrolling has nowhere to go at this size, but still takes part.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            recognizer is UIPanGestureRecognizer && other === recognizer.view.flatMap { ($0 as? UIScrollView)?.panGestureRecognizer }
+        }
     }
 }
 

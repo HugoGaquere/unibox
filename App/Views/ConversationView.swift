@@ -269,11 +269,22 @@ private struct ConversationView: View {
         inset > 0 && inset < 60 ? max(0, 12 - inset) : 12
     }
 
+    /// The voice message being played shows more controls, and circles take room while selecting.
+    private var resizedRows: [String: String] {
+        if conversation.selection != nil {
+            return Dictionary(conversation.messages.map { ($0.id, "selecting") }, uniquingKeysWith: { first, _ in first })
+        }
+        let (current, failed) = (player.currentId, player.failedId)
+        guard let id = current ?? failed,
+              let message = conversation.messages.last(where: { ($0.eventId ?? $0.id) == id }) else { return [:] }
+        return [message.id: failed != nil ? "failed" : player.isLoading ? "loading" : "playing"]
+    }
+
     private var messages: some View {
         // Measures the bars and the keyboard, which the list scrolls behind.
         GeometryReader { area in
             MessageTable(rows: conversation.rows, focusedRowId: focusedRowId, scrollToLatest: scrollToLatest,
-                         covered: area.safeAreaInsets) { isVisible in
+                         covered: area.safeAreaInsets, resized: resizedRows) { isVisible in
                 isLatestVisible = isVisible
                 if isVisible { Task { await conversation.loadNewer() } }
             } onReachOldest: {

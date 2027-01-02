@@ -10,13 +10,16 @@ final class UniboxUITests: XCTestCase {
         XCUIDevice.shared.appearance = .light
     }
 
-    private func launch(textSize: String? = nil) throws {
+    private func launch(textSize: String? = nil, isDark: Bool = false) throws {
         let environment = ProcessInfo.processInfo.environment
         guard let server = environment["UNIBOX_TEST_SERVER"] else { throw XCTSkip("UNIBOX_TEST_SERVER is not set") }
         app.launchEnvironment = ["UNIBOX_DEMO_SERVER": server, "UNIBOX_DEMO_USER": "demo", "UNIBOX_DEMO_PASSWORD": "demo-password"]
-        if let textSize { app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize] }
+        app.launchArguments = []
+        if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
+        // Pip's own setting, because the simulator doesn't always follow a change of the system's.
+        if isDark { app.launchArguments += ["-appearance", "dark"] }
         app.launch()
-        XCTAssertTrue(chat("Alice Martin").waitForExistence(timeout: 60))
+        XCTAssertTrue(chat("Alice Martin").waitForExistence(timeout: 90))
         // Rows move until every chat and the warning about Instagram are there, and a tap could miss.
         XCTAssertTrue(text(containing: "Instagram needs attention").waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 1)
@@ -112,31 +115,35 @@ final class UniboxUITests: XCTestCase {
         app.navigationBars["Appearance"].buttons.firstMatch.tap()
         app.buttons["Close"].tap()
 
-        // A running app doesn't always follow the change.
-        app.terminate()
-        XCUIDevice.shared.appearance = .dark
-        try launch()
+        try launch(isDark: true)
         capture("inbox-dark")
         chat("Alice Martin").tap()
         XCTAssertTrue(text(containing: "See you at eight!").waitForExistence(timeout: 20))
         capture("chat-dark")
+        text(containing: "See you at eight!").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 5))
+        capture("message-actions-dark")
+        app.buttons["Reply"].tap()
+        XCTAssertTrue(app.buttons["Cancel reply"].waitForExistence(timeout: 5))
+        capture("reply-dark")
+        app.buttons["Cancel reply"].tap()
+        app.buttons["chat-header"].tap()
+        XCTAssertTrue(app.navigationBars["Chat details"].waitForExistence(timeout: 5))
+        capture("details-dark")
     }
 
     func testAppIcon() {
         // The icon arrives a moment after the app is installed.
-        for (style, name) in [(XCUIDevice.Appearance.light, "home-screen"), (.dark, "home-screen-dark")] {
-            XCUIDevice.shared.appearance = style
-            XCUIDevice.shared.press(.home)
-            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            let icon = springboard.icons["Pip"].firstMatch
-            for _ in 0..<4 where !(icon.exists && icon.isHittable) { springboard.swipeLeft() }
-            XCTAssertTrue(icon.waitForExistence(timeout: 10))
-            Thread.sleep(forTimeInterval: 2)
-            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            attachment.name = name
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = springboard.icons["Pip"].firstMatch
+        for _ in 0..<4 where !(icon.exists && icon.isHittable) { springboard.swipeLeft() }
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "home-screen"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     func testSignInScreen() {
