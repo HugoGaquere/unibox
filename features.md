@@ -65,6 +65,13 @@ App
 - Choose what swiping a chat to the left or right does, in Settings → Inbox
 - Videos are sent without the place where they were taken, like photos
 - Reply with a voice message: start a reply, then tap the microphone
+- Watch shared Instagram Reels in the chat: a tap plays or pauses them, and they pause when you scroll away. When only a
+  preview or a link arrives, "Open in Instagram"
+- Low Priority: keep a noisy chat out of the inbox until someone mentions you or replies to you
+- Snooze a chat until later today, tomorrow, next Monday or any other time, with a notification planned on the iPhone.
+  Then it comes back at the top of the inbox
+- Incognito: read without read receipts, in every chat or only in some. Replying can still mark messages as read
+- Read voice messages as text. The iPhone transcribes them itself, in a language you can choose, without sending audio anywhere
 
 ---
 
@@ -87,10 +94,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Catching up
 
-- [ ] **Low Priority inbox** — Move noisy chats out of the main inbox so they stay hidden and quiet unless someone `@mentions` or replies to you, without new messages pulling them back in.
-  Apps: [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-managing-your-inbox), [Element X](https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-ffi/src/room/mod.rs) · Value: high · Effort: small · Feasibility: yes (Archive already uses the `m.lowpriority` room tag, so this needs a flag of its own for each chat, and Archive keeps working as it does today).
-- [ ] **Snooze a chat** — Temporarily hide and silence a chat until a chosen time (later today, tomorrow, next week, or custom), then resurface it at the top of the inbox.
-  Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/how-do-i-snooze-a-chat) · Value: high · Effort: medium · Feasibility: limited (client state or Matrix account data plus local iOS `UNCalendarNotificationTrigger` works without push; resurfaced chats alert locally on-device rather than via remote push).
 - [ ] **Message and chat reminders** — Attach a timed reminder to a specific message or conversation so it returns with a reminder badge when you are ready to answer.
   Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/chat-reminders-getting-started-guide), [Telegram](https://telegram.org/blog/scheduled-reminders-themes) · Value: high · Effort: medium · Feasibility: yes (local store or Matrix account data plus iOS local notifications, no push entitlement required).
 - [ ] **Mentions and replies filter** — Filter the chat list to show only unread group conversations where someone `@mentioned` you or replied directly to one of your messages.
@@ -147,8 +150,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Media, voice, and rich content
 
-- [ ] **On-device voice message transcription** — Convert incoming voice notes into readable text directly under the audio bubble so you can read them in quiet or noisy places.
-  Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/voice-transcriptions), [WhatsApp](https://faq.whatsapp.com/241617298315321), [Apple Messages](https://support.apple.com/guide/iphone/use-audio-messages-iph2e42d3117/ios), [Telegram](https://telegram.org/blog/topics-in-groups-collectible-usernames) · Value: high · Effort: medium · Feasibility: yes (Apple's on-device [SFSpeechRecognizer](https://developer.apple.com/documentation/speech/sfspeechrecognizer) with `requiresOnDeviceRecognition = true`, or a bundled on-device Whisper model; no server or paid entitlement needed).
 - [ ] **Multi-photo album grouping and carousel viewer** — Group consecutive photos from the same sender into a tidy grid bubble, with a smooth full-screen swipe viewer and optional auto-save to Photos.
   Apps: [Messenger](https://about.fb.com/news/2024/04/hd-photos-shared-albums-and-more-on-messenger/), [Beeper](https://help.beeper.com/en_US/ios/beeper-ios-app-settings), WhatsApp, Telegram · Value: high · Effort: medium · Feasibility: yes (client-side grouping of adjacent media timeline items).
 - [ ] **Pause and resume a voice recording** — Pause in the middle of a voice message and continue it. Recording hands-free and listening before sending already work.
@@ -170,12 +171,10 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
 
 ### Privacy and security
 
-- [ ] **Incognito mode (read without sending read receipts)** — Open and read messages without sending public read receipts (globally, per chat, or via a quick toggle), clearing your own unread dot privately.
-  Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/incognito-mode-getting-started-guide) · Value: high · Effort: small · Feasibility: yes (`matrix-rust-sdk` supports `ReceiptType::ReadPrivate`, which clears unread state on Matrix without triggering bridge read receipts; note that sending a reply still triggers implicit read receipts on all three bridges).
 - [ ] **Face ID / Passcode app lock and per-chat lock** — Lock the whole app behind Face ID or device passcode (with app-switcher blur), or hide and lock specific sensitive chats behind Face ID.
   Apps: [Beeper](https://help.beeper.com/en_US/quick-references/how-do-i-lock-my-beeper-app-or-chats-with-biometrics), [WhatsApp](https://blog.whatsapp.com/chat-lock-making-your-most-intimate-conversations-even-more-private), [Signal](https://support.signal.org/hc/en-us/articles/360007059572-Screen-Lock), [Element X](https://github.com/element-hq/element-x-ios/pull/6364) · Value: high · Effort: small · Feasibility: yes (Apple `LocalAuthentication` + `scenePhase` privacy blur; no paid entitlement needed).
-- [ ] **Per-chat privacy toggles (typing indicators and read receipts)** — Disable outbound typing notices or public read receipts either globally or for individual chats.
-  Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/incognito-mode-getting-started-guide), Signal, WhatsApp, Element X · Value: medium · Effort: small · Feasibility: yes (omit `typing_notice` calls and use `ReceiptType::ReadPrivate`).
+- [ ] **Show when you are typing** — Let others see that you are writing, for every chat or only for some. Pip tells nobody today.
+  Apps: [Beeper](https://help.beeper.com/en_US/beeper-plus/incognito-mode-getting-started-guide), Signal, WhatsApp, Element X · Value: medium · Effort: small · Feasibility: yes (`typing_notice` calls).
 - [ ] **Block user and spam controls** — Block a sender or hide/decline spam chats directly from Chat Details without opening the native app.
   Apps: [Beeper](https://help.beeper.com/en_US/quick-references/how-to-handle-spam-messages-in-beeper), [Apple Messages](https://support.apple.com/guide/iphone/report-spam-and-block-senders-iph3f94d910d/ios), WhatsApp · Value: medium · Effort: small · Feasibility: limited (`mautrix-whatsapp`, `mautrix-meta`, and `mautrix-instagram` advertise `BlockUser: true` on DMs and Matrix has `ignore_user`, but exact bridge block triggers should be verified per bridge).
 - [ ] **Disappearing message timers** — View and change disappearing message timers inside supported chats from Chat Details.

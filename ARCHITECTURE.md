@@ -11,22 +11,25 @@ SDK, on its own threads ──> Chat, Message (values) ──> Inbox, Conversati
 
 | Object | What it owns |
 | --- | --- |
-| `AppModel` | Whether you are signed in, the `Router` and the `VoicePlayer`. Lives as long as the app |
+| `AppModel` | Whether you are signed in, the `Router`, the `VoicePlayer` and the `Transcripts`. Lives as long as the app |
 | `Router` | Where you are, and the offer to undo. Anything that leads into the app calls `router.open(.chat(id))` |
 | `Inbox` | The live chat list and the actions on chats |
+| `ChatSettings` | What Matrix has no place for: low priority, snoozing and incognito. Kept in the account with `AccountRecord` |
 | `SyncEngine` | The connection: starting, stopping, and starting again after trouble |
 | `BridgeInfo` | What each bridge announces: what a chat allows, and which chats are requests |
 | `BridgeChats` | The chats with the bridges' bots: trouble they report, and commands |
 | `Conversation` | One open chat: its messages, live, and what you can do with them |
 | `MessageDraft` | What is being written, and whether it replies to or edits a message |
 | `ConversationOverlays` | What a message can open over its chat: sheets, dialogs, viewers |
+| `InlinePlayer` | The Reel that plays inside its message |
 | `MediaLoader` | Pictures in memory, and downloaded files |
 
 ## Where a new feature goes
 
-- **An action on a chat**, such as snooze: a case in `ChatAction`. Swipes and menus take it from there.
-- **An action on a message**, such as transcribe: a function in `Conversation+Actions.swift` and a button in
+- **An action on a chat**, such as mute: a case in `ChatAction`. Swipes and menus take it from there.
+- **An action on a message**, such as forward: a function in `Conversation+Actions.swift` and a button in
   `MessageRow.actions`. If it opens something, a property in `ConversationOverlays`.
+- **Something to remember about the account or its chats**: a field in `SavedChatSettings`, or an `AccountRecord` of its own.
 - **A screen**: a case in `Route` and a line in `InboxView.destination`.
 - **Something a network may not allow**: a rule in `ChatRules`, which reads what the bridge announced.
 - **How it looks**: [design/FEATURES.md](design/FEATURES.md) first, then `Theme`, `Glass` and the other shared views.

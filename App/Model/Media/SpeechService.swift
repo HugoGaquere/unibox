@@ -74,11 +74,14 @@ struct SpeechService {
         return languages.filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
     }
 
-    /// The same language and region if there is one, otherwise the same language.
+    /// The same language, as it is spoken in the same region, or else where it is from.
     static func best(of languages: [Locale], for preferred: [String]) -> Locale? {
         for wanted in preferred.map(Locale.init(identifier:)) {
-            let sameLanguage = languages.filter { $0.language.languageCode == wanted.language.languageCode }
-            if let found = sameLanguage.first(where: { $0.region == wanted.region }) ?? sameLanguage.first { return found }
+            guard let code = wanted.language.languageCode else { continue }
+            let sameLanguage = languages.filter { $0.language.languageCode == code }
+            let origin = Locale.Language(identifier: Locale.Language(identifier: code.identifier).maximalIdentifier).region
+            if let found = sameLanguage.first(where: { $0.region == wanted.region }) ?? sameLanguage.first(where: { $0.region == origin })
+                ?? sameLanguage.first { return found }
         }
         return nil
     }
