@@ -22,7 +22,7 @@ SDK, on its own threads ──> Chat, Message (values) ──> Inbox, Conversati
 | `MessageDraft` | What is being written, and whether it replies to or edits a message |
 | `ConversationOverlays` | What a message can open over its chat: sheets, dialogs, viewers |
 | `InlinePlayer` | The Reel that plays inside its message |
-| `MediaLoader` | Pictures in memory, and downloaded files |
+| `MediaLoader` | Pictures and link previews in memory, and downloaded files |
 
 ## Where a new feature goes
 

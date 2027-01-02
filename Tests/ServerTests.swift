@@ -465,6 +465,37 @@ final class ServerTests: XCTestCase {
         await account.signOut()
     }
 
+    func testLinkPreviews() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let sam = try await open("Sam", in: inbox)
+        try await wait("the links") { self.messages(sam).count { $0.previewedLink != nil } >= 2 }
+        let links = messages(sam).filter { $0.previewedLink != nil }
+        XCTAssertEqual(links.compactMap(\.attachedPreview?.title), ["Trains to the lake"])
+
+        let page = try XCTUnwrap(links.first { $0.attachedPreview == nil }?.previewedLink)
+        let loader = MediaLoader(client: account.client)
+        let mayLoad = await sam.mayLoadLinkPreviews()
+        XCTAssertTrue(mayLoad)
+        let loaded = await loader.preview(of: page)
+        let preview = try XCTUnwrap(loaded)
+        XCTAssertEqual(preview.title, "Six walks near the lake")
+        XCTAssertEqual(preview.summary, "A guide to the quiet trails above the water.")
+        XCTAssertEqual(loader.cachedPreview(of: page), preview)
+        let source = try XCTUnwrap(preview.picture)
+        let picture = await loader.image(source, size: 900)
+        XCTAssertNotNil(picture)
+
+        // The owner of a page could tell that you read the message.
+        inbox.settings.visitPrivately(sam.chat.id)
+        let mayLoadPrivately = await sam.mayLoadLinkPreviews()
+        XCTAssertFalse(mayLoadPrivately)
+        await sam.close()
+        await inbox.close()
+        await account.signOut()
+    }
+
     func testIncognitoReadsWithoutTellingAnyone() async throws {
         let account = try await signIn()
         let inbox = try await Inbox(account: account)

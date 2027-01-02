@@ -63,6 +63,19 @@ named = {"msgtype": "m.text", "body": "@Demo can you drive?", "format": "org.mat
          "formatted_body": f'<a href="https://matrix.to/#/{mxid("demo")}">@Demo</a> can you drive?',
          "m.mentions": {"user_ids": [mxid("demo")]}}
 
+# A page to preview, which the start script puts on localhost:8009. And a link whose preview the bridge sent along.
+site = pathlib.Path("site")
+(site / "lake.png").write_bytes(picture((120, 180, 240), (20, 90, 80), 860, 500))
+(site / "hike.html").write_text("""<!DOCTYPE html><html><head><title>Hikes</title>
+<meta property="og:title" content="Six walks near the lake">
+<meta property="og:description" content="A guide to the quiet trails above the water.">
+<meta property="og:image" content="lake.png"></head><body><h1>Hikes</h1></body></html>""")
+trains = {"msgtype": "m.text", "body": "Or by train: https://example.org/trains",
+          "com.beeper.linkpreviews": [{
+              "matched_url": "https://example.org/trains", "og:url": "https://example.org/trains", "og:title": "Trains to the lake",
+              "og:description": "Every hour, until nine in the evening.", "og:image:width": 860, "og:image:height": 500,
+              "og:image": upload(tokens["sam"], picture((250, 200, 120), (220, 90, 110), 860, 500))}]}
+
 # Only the bot and the user: this is where a bridge is managed, not a conversation.
 chat(tokens, "whatsappbot", [], [("whatsappbot", "You're logged in")], is_portal=False)
 chat(tokens, "messengerbot", [], [("messengerbot", "You're logged in")], is_portal=False)
@@ -70,7 +83,7 @@ chat(tokens, "instagrambot", ["instagram_2"],
      [("instagram_2", f"Trail number {n}") for n in range(1, 25)] +
      [("instagram_2", reel_preview), ("demo", "We have to go there"), ("instagram_2", reel), ("demo", "That water!")])
 chat(tokens, "whatsappbot", ["whatsapp_3"], [("whatsapp_3", f"Message number {n}") for n in range(1, 121)])
-chat(tokens, "sam", [], [("sam", "The new server is up")])
+chat(tokens, "sam", [], [("sam", "http://localhost:8009/hike.html"), ("sam", trains), ("sam", "The new server is up")])
 chat(tokens, "whatsappbot", ["whatsapp_2"], [("whatsapp_2", "Are you there?")])
 chat(tokens, "messengerbot", ["messenger_1", "messenger_2"],
      [("messenger_1", "Who's driving on Saturday?"), ("messenger_2", "Not me, my car is in the garage"),

@@ -115,6 +115,13 @@ final class Conversation {
         if chat.isMarkedUnread { try? await room.setUnreadFlag(newValue: false) }
     }
 
+    /// Whether the server may look at pages that are linked to here. Their owner can tell when that happens, so not while
+    /// you read in private, nor for someone who isn't a contact yet.
+    func mayLoadLinkPreviews() async -> Bool {
+        if rules.isBridged, await bridges.isRequest(chat.id) { return false }
+        return await !settings.readsPrivately(chat.id)
+    }
+
     func saveDraft() async {
         let text = draft.textToSave
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

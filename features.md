@@ -71,6 +71,8 @@ App
 - Snooze a chat until later today, tomorrow, next Monday or any other time, with a notification planned on the iPhone.
   Then it comes back at the top of the inbox
 - Incognito: read without read receipts, in every chat or only in some. Replying can still mark messages as read
+- Link previews: the page's picture, title and summary under a message with a link. Your server looks at the page, so the
+  website doesn't see your iPhone. Off in Incognito, and in Settings → Writing if you don't want them
 - Open in Incognito: touch and hold a chat in the inbox to read it privately this once
 - Read voice messages as text. The iPhone transcribes them itself, in a language you can choose, without sending audio anywhere
 
@@ -157,8 +159,6 @@ Because mautrix bridges decrypt messages on your server to relay them, bridged c
   Apps: [WhatsApp](https://blog.whatsapp.com/making-voice-messages-better), Telegram, Signal, Element X · Value: medium · Effort: small · Feasibility: yes.
 - [ ] **On-device message translation** — Long-press any foreign-language message to translate it locally without sending private chats to a cloud translation API.
   Apps: [Beeper](https://help.beeper.com/en_US/ios/how-to-translate-a-message-on-beeper-ios), [Instagram](https://about.instagram.com/blog/announcements/new-instagram-dm-update-2025), [Telegram](https://telegram.org/blog/reactions-spoilers-translations) · Value: medium · Effort: small · Feasibility: limited (Apple's on-device [Translation framework](https://developer.apple.com/documentation/translation) requires iOS 17.4+ for the system sheet and iOS 18+ for inline translation).
-- [ ] **Rich link previews** — Show website title, summary, and thumbnail cards for shared URLs, with a privacy toggle to turn previews off.
-  Apps: [Telegram](https://telegram.org/blog/reply-revolution), [Element X](https://github.com/element-hq/element-x-ios/pull/6526), WhatsApp, Messenger, Instagram · Value: medium · Effort: small · Feasibility: yes (local `LPMetadataProvider` or homeserver URL preview API; `mautrix-whatsapp` also handles previews).
 - [ ] **HD / Original quality upload toggle** — Choose between fast compressed photos/videos and full quality. The GPS location must stay out of both.
   Apps: [WhatsApp](https://faq.whatsapp.com/759301289012856), [Messenger](https://about.fb.com/news/2024/04/hd-photos-shared-albums-and-more-on-messenger/), [Element X](https://github.com/element-hq/element-x-ios/pull/6381) · Value: medium · Effort: small · Feasibility: yes (client-side compression; respect bridge file caps: 25 MB on Instagram/unencrypted Messenger, 100 MB on encrypted Messenger, 2 GB on WhatsApp).
 - [ ] **Photo crop and markup before sending** — Crop, draw, highlight, or label an image inside the send preview before uploading it.

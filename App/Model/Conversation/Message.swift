@@ -51,6 +51,8 @@ struct Message: Identifiable, Equatable {
     var html: String?
     /// Set when this is a Reel, post or story shared from Instagram or Facebook.
     var post: SharedPost?
+    /// What the bridge sent along about the first link in the text.
+    var attachedPreview: LinkPreview?
     /// The people named in the text.
     var mentions: [Mention] = []
     var quote: Quote?
@@ -137,6 +139,10 @@ extension Message {
                     Mention(userId: link.id, name: link.text.hasPrefix("@") ? String(link.text.dropFirst()) : link.text)
                 }
                 content = .text(Self.linked(message.body, mentions: mentions))
+                if let link = previewedLink {
+                    let previews = LinkPreview.attached(to: event.lazyProvider.debugInfo().originalJson)
+                    attachedPreview = previews[link.absoluteString] ?? previews.first { message.body.contains($0.key) && URL(string: $0.key) == link }?.value
+                }
             default:
                 content = .text(Self.linked(message.body))
             }
@@ -194,6 +200,9 @@ extension Message {
         guard case .text(let text) = content else { return [] }
         return text.runs.compactMap { $0.link }.filter { $0.scheme == "https" || $0.scheme == "http" }
     }
+
+    /// The link to show a preview of. Shared posts have a card of their own.
+    var previewedLink: URL? { post == nil ? links.first : nil }
 
     /// The link behind a person's name, which opens their details.
     static let personScheme = "pip-person"

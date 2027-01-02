@@ -1075,7 +1075,7 @@ Hold text → Translate. Use Apple’s sheet on iOS 17.4–17.x, inline on 18+, 
 
 ### Rich link previews
 
-Writing → Link previews starts off. Require consent before fetching metadata. Never fetch for requests or locked chats. Prefer attached metadata. The switch controls Pip fetching only, a bridge may add its own preview. Close removes the draft card and keeps the URL. Failure leaves plain text. Display actual destination host, confirm before external navigation. VO “Open example.org, link”.
+Writing → Link previews starts on: the Matrix server fetches the metadata, so the website never sees the iPhone. Never fetch for requests, locked chats or in Incognito. Prefer attached metadata. The switch hides every preview. Close removes the draft card and keeps the URL. Failure leaves plain text. Display actual destination host, confirm before external navigation. VO “Open example.org, link”.
 
 <table>
 <tr>

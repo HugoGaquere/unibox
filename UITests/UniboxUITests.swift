@@ -255,6 +255,19 @@ final class UniboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Change"].waitForNonExistence(timeout: 5))
     }
 
+    func testLinkPreviews() throws {
+        try launch()
+        row("Sam").tap()
+        XCTAssertTrue(button("Open localhost, Six walks near the lake").waitForExistence(timeout: 20))
+        XCTAssertTrue(button("Open example.org, Trains to the lake").exists)
+        capture("link-previews")
+        back()
+        app.buttons["Settings"].tap()
+        button("Writing").tap()
+        XCTAssertTrue(app.switches["Link previews"].waitForExistence(timeout: 5))
+        capture("writing")
+    }
+
     func testReels() throws {
         try launch()
         let field = app.searchFields.firstMatch

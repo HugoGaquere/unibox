@@ -644,6 +644,38 @@ final class UnitTests: XCTestCase {
 
     // MARK: - Drafts
 
+    // MARK: - Link previews
+
+    func testLinkPreviewsFromTheServerAndTheBridge() throws {
+        let preview = try XCTUnwrap(LinkPreview(json: #"{"og:title": "Six walks\n near the lake", "og:description": null, "og:image": "mxc://x/1", "og:image:width": 860, "og:image:height": "430"}"#))
+        XCTAssertEqual(preview.title, "Six walks near the lake")
+        XCTAssertNil(preview.summary)
+        XCTAssertEqual(preview.picture, Media(avatarUrl: "mxc://x/1"))
+        XCTAssertEqual(preview.aspectRatio, 2)
+        // An icon is no picture, and a description alone says too little.
+        XCTAssertNil(LinkPreview(json: #"{"og:title": "Icon", "og:image": "mxc://x/2", "og:image:width": 32, "og:image:height": 32}"#)?.picture)
+        XCTAssertNil(LinkPreview(json: #"{"og:description": "Only this"}"#))
+        XCTAssertNil(LinkPreview(json: "{}"))
+
+        let event = #"{"content": {"body": "Look: https://example.org/a", "com.beeper.linkpreviews": [{"matched_url": "https://example.org/a", "og:title": "A", "og:image": "mxc://x/3", "beeper:image:encryption": {"k": 1}}, {"og:title": "No address"}]}}"#
+        let attached = LinkPreview.attached(to: event)
+        XCTAssertEqual(attached.keys.sorted(), ["https://example.org/a"])
+        XCTAssertEqual(attached["https://example.org/a"]?.title, "A")
+        XCTAssertNil(attached["https://example.org/a"]?.picture)
+        XCTAssertTrue(LinkPreview.attached(to: nil).isEmpty)
+        XCTAssertTrue(LinkPreview.attached(to: #"{"content": {"body": "com.beeper.linkpreviews"}}"#).isEmpty)
+    }
+
+    func testOnlyTheFirstOrdinaryLinkIsPreviewed() {
+        var message = sample("m", from: "a")
+        XCTAssertNil(message.previewedLink)
+        message.content = .text(Message.linked("First example.org/a, then https://example.org/b"))
+        XCTAssertEqual(message.previewedLink?.host(), "example.org")
+        XCTAssertEqual(message.previewedLink?.path(), "/a")
+        message.post = SharedPost(text: "https://www.instagram.com/reel/Abc/")
+        XCTAssertNil(message.previewedLink)
+    }
+
     @MainActor
     func testAnEditGivesTheDraftBack() {
         let draft = MessageDraft()

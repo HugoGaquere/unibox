@@ -118,7 +118,7 @@ struct MessageRow: View {
             .contextMenu { actions(message) }
             // Simultaneous, so that links in the text open without waiting for a second tap.
             .simultaneousGesture(TapGesture(count: 2).onEnded { react(to: message) }, including: canDoubleTap(message) ? .all : .subviews)
-            .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls || message.post != nil))
+            .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls || message.post != nil || message.previewedLink != nil))
             .accessibilityActions {
                 if conversation.canReply(to: message) {
                     Button("Reply to \(message.isOwn ? "yourself" : message.senderName.firstWord)") { overlays.reply(to: message) }
@@ -141,8 +141,11 @@ struct MessageRow: View {
         case .text where message.post != nil:
             if let post = message.post { SharedPostCard(post: post) }
         case .text(let text):
-            filled(message) {
-                Text(text).tint(message.isOwn ? Theme.onAction : Theme.action)
+            if let link = message.previewedLink, !conversation.isRequest {
+                WithLinkPreview(link: link, attached: message.attachedPreview, alignment: message.isOwn ? .trailing : .leading,
+                                mayLoad: conversation.mayLoadLinkPreviews) { textBubble(text, of: message) }
+            } else {
+                textBubble(text, of: message)
             }
         case .image(let media, let aspectRatio, _) where message.post != nil:
             if let post = message.post {
@@ -226,6 +229,12 @@ struct MessageRow: View {
             fallbackCard(Message.unsupportedTitle(text))
         case .event(let text), .bridgeNotice(let text):
             Text(text)
+        }
+    }
+
+    private func textBubble(_ text: AttributedString, of message: Message) -> some View {
+        filled(message) {
+            Text(text).tint(message.isOwn ? Theme.onAction : Theme.action)
         }
     }
 
