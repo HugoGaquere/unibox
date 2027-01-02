@@ -12,6 +12,7 @@ final class Inbox {
     private(set) var me: Member?
 
     let bridges: BridgeInfo
+    let settings: ChatSettings
     let media: MediaLoader
     let search: MessageSearch
 
@@ -35,9 +36,11 @@ final class Inbox {
         media = MediaLoader(client: account.client)
         search = MessageSearch(client: account.client, ownUserId: account.stored.userId)
         bridges = BridgeInfo(homeserver: account.stored.homeserverUrl, accessToken: account.stored.accessToken, cache: account.bridgeCache)
+        settings = ChatSettings(account: account.stored, cache: account.chatSettingsCache)
         notifications = await account.client.getNotificationSettings()
         sync = try await SyncEngine(client: account.client)
         roomList = try await sync.allRooms()
+        settings.onChange = { [weak self] in self?.markChats() }
         observeChats()
         observeLoading()
         sync.onConnect = { [weak self] in self?.connected() }
@@ -46,7 +49,10 @@ final class Inbox {
 
     var connection: SyncEngine.Connection { sync.connection }
 
-    func resume() async { await sync.resume() }
+    func resume() async {
+        settings.refresh()
+        await sync.resume()
+    }
     func pause() async { await sync.pause() }
 
     func close() async {
@@ -55,11 +61,13 @@ final class Inbox {
         tasks.forEach { $0.cancel() }
         indexing?.cancel()
         bridgeChats.close()
+        settings.close()
     }
 
     private func connected() {
         if indexing == nil { indexing = account.client.runSearchBackfill(strategy: .foreground) }
         Task { await bridges.update() }
+        Task { await settings.load() }
         if me == nil { Task { await loadProfile() } }
     }
 
@@ -83,6 +91,11 @@ final class Inbox {
 
     /// Every chat that belongs in the inbox lists: requests wait elsewhere until they are accepted.
     var acceptedChats: [Chat] { chats.filter { !bridges.requests.contains($0.id) } }
+
+    /// Snoozed chats, the first to come back first.
+    var snoozedChats: [Chat] {
+        acceptedChats.filter { $0.snoozedUntil != nil }.sorted { ($0.snoozedUntil ?? .distantFuture) < ($1.snoozedUntil ?? .distantFuture) }
+    }
 
     func chat(_ id: String) -> Chat? { chats.first { $0.id == id } }
 
@@ -176,28 +189,31 @@ final class Inbox {
     }
 
     private func open(_ chat: Chat, at eventId: String?) async throws -> Conversation {
-        let conversation = try await Conversation(chat: chat, room: roomList.room(roomId: chat.id), bridges: bridges, focusedEventId: eventId)
+        let conversation = try await Conversation(chat: chat, room: roomList.room(roomId: chat.id), bridges: bridges, settings: settings, focusedEventId: eventId)
         // What is on this iPhone can be shown meanwhile.
         Task { await sync.follow(chat.id) }
+        endReturn(of: chat)
         return conversation
     }
 
     /// Only the messages of some kinds. Call `stop()` when done: unlike a chat, it has no draft or read state to save.
     func openMessages(of types: [RoomMessageEventMessageType], in chat: Chat) async throws -> Conversation {
         let room = try roomList.room(roomId: chat.id)
-        return try await Conversation(chat: chat, room: room, bridges: bridges, filter: .onlyMessage(types: types))
+        return try await Conversation(chat: chat, room: room, bridges: bridges, settings: settings, filter: .onlyMessage(types: types))
     }
 
     /// A chat to send copies to, without showing it.
     func openTarget(_ chat: Chat) async throws -> Conversation {
-        try await Conversation(chat: chat, room: roomList.room(roomId: chat.id), bridges: bridges)
+        try await Conversation(chat: chat, room: roomList.room(roomId: chat.id), bridges: bridges, settings: settings)
     }
 
     /// Returns false when the server didn't accept the change.
     @discardableResult
     func setRead(_ chat: Chat, _ value: Bool) async -> Bool {
-        await change(chat) { room in
-            if value { try await room.markAsRead(receiptType: .read) }
+        if value { endReturn(of: chat) }
+        let isPrivate = await settings.readsPrivately(chat.id)
+        return await change(chat) { room in
+            if value { try await room.markAsRead(receiptType: isPrivate ? .readPrivate : .read) }
             try await room.setUnreadFlag(newValue: !value)
         }
     }
@@ -210,8 +226,31 @@ final class Inbox {
 
     /// Returns false when the server didn't accept the change.
     @discardableResult
-    func setArchived(_ chat: Chat, _ value: Bool) async -> Bool {
-        await change(chat) { try await $0.setIsLowPriority(isLowPriority: value, tagOrder: nil) }
+    func setArchived(_ chat: Chat, _ value: Bool) async -> Bool { await move(chat, to: value ? .archive : .inbox) }
+
+    /// Returns false when the server didn't accept the change.
+    @discardableResult
+    func move(_ chat: Chat, to place: Chat.Place) async -> Bool {
+        endReturn(of: chat)
+        let hadLowPriority = self.chat(chat.id)?.isLowPriority ?? chat.isLowPriority
+        // First into the new place, so that a chat never gets lost in between.
+        if place == .lowPriority { guard await settings.setLowPriority(chat.id, true) else { return false } }
+        // The archive is what Matrix calls low priority, so that other apps treat it the same. Pip's own low priority isn't.
+        guard await change(chat, { try await $0.setIsLowPriority(isLowPriority: place == .archive, tagOrder: nil) }) else { return false }
+        if place != .lowPriority, hadLowPriority { return await settings.setLowPriority(chat.id, false) }
+        return true
+    }
+
+    /// Hides a chat until a moment. Without one it comes back now. Returns false when the server didn't accept the change.
+    @discardableResult
+    func snooze(_ chat: Chat, until date: Date?, alerts: Bool = false) async -> Bool {
+        await settings.setSnooze(chat.id, date.map { .init(until: $0, alerts: alerts) })
+    }
+
+    /// A chat that came back goes to its usual place once you have looked at it.
+    private func endReturn(of chat: Chat) {
+        guard self.chat(chat.id)?.snoozeEnded != nil else { return }
+        Task { await settings.setSnooze(chat.id, nil) }
     }
 
     /// Returns false when the server didn't accept the change.
@@ -234,7 +273,7 @@ final class Inbox {
     func refresh(_ id: String) async {
         guard let room = try? roomList.room(roomId: id) else { return }
         let chat = await Chat(room: room, notifications: notifications)
-        if let index = chats.firstIndex(where: { $0.id == id }) { chats[index] = chat }
+        if let index = chats.firstIndex(where: { $0.id == id }) { chats[index] = marked([chat])[0] }
     }
 
     @discardableResult
@@ -249,6 +288,22 @@ final class Inbox {
         }
         await refresh(chat.id)
         return succeeded
+    }
+
+    /// Puts on each chat what only Pip knows about it.
+    private func marked(_ chats: [Chat]) -> [Chat] {
+        let mentioned = Set(self.chats.lazy.filter { $0.mentionsMe && $0.unreadCount > 0 }.map(\.id))
+        return chats.map { chat in
+            var chat = settings.marked(chat)
+            // The SDK only looks at the latest message of a muted chat. Someone who named you before that still did.
+            if chat.unreadCount > 0, mentioned.contains(chat.id) { chat.mentionsMe = true }
+            return chat
+        }
+    }
+
+    private func markChats() {
+        let updated = marked(chats)
+        if updated != chats { chats = updated }
     }
 
     // MARK: - Live updates
@@ -270,7 +325,7 @@ final class Inbox {
                 guard let self else { return }
                 var chats = self.chats
                 changes.forEach { chats.apply($0) }
-                self.chats = chats
+                self.chats = self.marked(chats)
                 if !chats.isEmpty, !self.hasLoaded {
                     self.hasLoaded = true
                     self.sync.receivedAnswer()
@@ -310,7 +365,7 @@ final class Inbox {
     private func watchBridges() async {
         await bridgeChats.watch { network in
             guard let chat = bridgeChat(for: network), let room = try? roomList.room(roomId: chat.id) else { return nil }
-            return try? await Conversation(chat: chat, room: room, bridges: bridges)
+            return try? await Conversation(chat: chat, room: room, bridges: bridges, settings: settings)
         }
     }
 

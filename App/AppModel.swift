@@ -18,7 +18,25 @@ final class AppModel {
     let router = Router()
     /// Keeps playing while you move through the app.
     let player = VoicePlayer()
+    let transcripts = Transcripts()
     @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var notifications: NotificationResponder?
+    /// A chat whose notification was tapped, until there is an inbox to open it in.
+    @ObservationIgnored private var tappedChat: String?
+
+    init() {
+        // Here, because the system hands over a tap that started the app before any screen exists.
+        notifications = NotificationResponder { [weak self] chatId in
+            self?.tappedChat = chatId
+            self?.openTappedChat()
+        }
+    }
+
+    private func openTappedChat() {
+        guard let chatId = tappedChat, case .signedIn(_, let inbox) = phase else { return }
+        tappedChat = nil
+        Task { if await inbox.waitForChat(chatId) { router.open(.chat(chatId)) } }
+    }
 
     func start() async {
         guard !hasStarted else { return }
@@ -65,6 +83,7 @@ final class AppModel {
 
     func signOut() async {
         player.stop()
+        transcripts.clear()
         var isEnded = true
         if case .signedIn(let account, let inbox) = phase {
             phase = .launching
@@ -75,6 +94,8 @@ final class AppModel {
             isEnded = await MatrixAccount.signOut(stored)
         }
         SessionStore.clear()
+        tappedChat = nil
+        await SnoozeAlerts.update(for: [:])
         router.reset()
         hasSessionLeftOnServer = !isEnded
         phase = .signedOut
@@ -100,6 +121,7 @@ final class AppModel {
     private func open(_ account: MatrixAccount) async throws {
         let inbox = try await Inbox(account: account)
         phase = .signedIn(account, inbox)
+        openTappedChat()
         await inbox.resume()
     }
 }

@@ -18,6 +18,8 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
     let resized: [String: String]
     let onLatestVisible: (Bool) -> Void
     let onReachOldest: () -> Void
+    /// Called with the rows still on screen each time one leaves it.
+    let onRowHidden: (Set<String>) -> Void
     /// Whether a swipe to the right replies to this row.
     let canReply: (ConversationRow) -> Bool
     let onReply: (ConversationRow) -> Void
@@ -80,7 +82,10 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
                 cell.backgroundColor = .clear
                 if self?.swiped?.cell !== cell { cell.contentView.transform = .identity }
                 if let self, let row = self.rows[id] {
-                    cell.contentConfiguration = UIHostingConfiguration { self.parent.rowView(row) }.margins(.all, 0)
+                    // The system's minimum height would add space around messages of one line.
+                    cell.contentConfiguration = UIHostingConfiguration { self.parent.rowView(row) }
+                        .margins(.all, 0)
+                        .minSize(width: 0, height: 0)
                 }
                 return cell
             }
@@ -278,6 +283,14 @@ struct MessageTable<RowView: View>: UIViewRepresentable {
 
         func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
             if indexPath.row >= order.count - 8 { Task { self.parent.onReachOldest() } }
+        }
+
+        func tableView(_ tableView: UITableView, didEndDisplaying cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+            // Afterwards, because the list may be in the middle of a change, and the row only got another cell.
+            Task {
+                let visible = tableView.indexPathsForVisibleRows?.compactMap { self.source?.itemIdentifier(for: $0) } ?? []
+                self.parent.onRowHidden(Set(visible))
+            }
         }
     }
 }

@@ -161,9 +161,22 @@ private struct ChatMenu: View {
                 if !chat.isBridgeChat {
                     Button("Chat details", systemImage: "info.circle") { router.open(.details(chatId: chat.id)) }
                 }
-                ForEach([ChatAction.favourite, .mute]) { ChatActionButton(action: $0, chat: chat, inbox: inbox, router: router) }
+                if !chat.isBridgeChat {
+                    Toggle("Incognito", systemImage: "eye.slash", isOn: Binding { inbox.settings.isIncognito(chatId) } set: { setIncognito($0) })
+                }
+                ForEach([ChatAction.favourite, .mute, .snooze]) { ChatActionButton(action: $0, chat: chat, inbox: inbox, router: router) }
             }
             .tint(Theme.label)
+        }
+    }
+
+    private func setIncognito(_ value: Bool) {
+        let settings = inbox.settings
+        Task {
+            // The same as the app's own setting needs no choice for this chat.
+            guard await !settings.setIncognito(chatId, value == settings.isIncognito ? nil : value) else { return }
+            router.failure = Router.Failure(title: value ? "Couldn't turn on Incognito" : "Couldn't turn off Incognito",
+                                            detail: "Your server couldn't be reached, so nothing has changed.") { setIncognito(value) }
         }
     }
 }

@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Play button, waveform and time for one voice message. While it plays, its speed and position can be changed.
+/// Play button, waveform and time for one voice message. While it plays, its speed and position can be changed, and it
+/// can be read instead.
 struct VoiceBubble: View {
     let source: VoicePlayer.Source
     let duration: TimeInterval
@@ -9,11 +10,17 @@ struct VoiceBubble: View {
     let color: Color
     let buttonColor: Color
     var waveformWidth: CGFloat = 130
+    /// Opens the list of spoken languages. Nil for a recording that isn't sent yet, which has no transcript.
+    var onChangeLanguage: (() -> Void)?
     let load: () async throws -> URL
 
     @Environment(VoicePlayer.self) private var player
+    @Environment(Transcripts.self) private var transcripts
 
     private var isCurrent: Bool { player.currentId == source.id }
+    private var hasText: Bool { if case .text = transcript { true } else { false } }
+    private var isReady: Bool { isCurrent && !player.isLoading }
+    private var transcript: Transcripts.State? { onChangeLanguage == nil ? nil : transcripts.states[source.id] }
     private var length: TimeInterval { isCurrent && player.duration > 0 ? player.duration : duration }
 
     var body: some View {
@@ -33,7 +40,12 @@ struct VoiceBubble: View {
                     .accessibilityHidden(isCurrent)
             }
             .padding(.vertical, -4)
-            if player.failedId == source.id { failure } else if isCurrent, !player.isLoading { speedButton }
+            if player.failedId == source.id { failure } else if isReady || transcript != nil { controls }
+            if let transcript, let onChangeLanguage {
+                TranscriptView(state: transcript, color: color, onChangeLanguage: onChangeLanguage) { transcripts.show(source.id, load: load) } onAllow: {
+                    Task { await transcripts.askPermission(for: source.id, load: load) }
+                }
+            }
         }
     }
 
@@ -69,6 +81,32 @@ struct VoiceBubble: View {
             }
     }
 
+    private var controls: some View {
+        HStack {
+            if isReady { speedButton }
+            Spacer(minLength: 12)
+            if onChangeLanguage != nil { transcriptButton }
+        }
+        // Without a text to read, the message stays as wide as its waveform.
+        .frame(maxWidth: hasText ? .infinity : waveformWidth + 100)
+    }
+
+    private var transcriptButton: some View {
+        let title = switch transcript {
+        case nil: "Transcribe"
+        case .text: "Hide transcript"
+        case .working: "Cancel"
+        default: "Hide"
+        }
+        return Button(title) { if transcript == nil { transcripts.show(source.id, load: load) } else { transcripts.hide(source.id) } }
+            .buttonStyle(.plain)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(color)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+            .padding(.vertical, -4)
+    }
+
     private var speedButton: some View {
         Button { player.nextSpeed() } label: {
             Text(player.speed.speedText)
@@ -98,6 +136,59 @@ struct VoiceBubble: View {
     }
 
     private func play() { Task { await player.toggle(source, load: load) } }
+}
+
+/// The text of a voice message, or why there is none.
+private struct TranscriptView: View {
+    let state: Transcripts.State
+    let color: Color
+    let onChangeLanguage: () -> Void
+    let onRetry: () -> Void
+    let onAllow: () -> Void
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        switch state {
+        case .text(let text):
+            Text(text)
+        case .working:
+            HStack(spacing: 10) {
+                ProgressView().tint(color)
+                Text("Transcribing…")
+            }
+            .font(.subheadline)
+            .frame(minHeight: 32)
+            .accessibilityElement(children: .combine)
+        case .needsPermission:
+            panel("Transcribe locally", "Allow speech recognition.", "Continue", onAllow)
+        case .denied:
+            panel("Speech recognition is off", "Allow access in Settings.", "Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+        case .dictationOff:
+            panel("Dictation is off", "Turn it on in Settings, under General and Keyboard.", "Try again", onRetry)
+        case .languageUnavailable:
+            panel("Language unavailable", "Choose a language available offline.", "Change language", onChangeLanguage)
+        case .noSpeech:
+            panel("No speech detected", "You can still play this message.", "Try again", onRetry)
+        case .failed:
+            panel("Can't transcribe this message", "You can still play it.", "Try again", onRetry)
+        }
+    }
+
+    private func panel(_ title: String, _ detail: String, _ button: String, _ action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(detail).font(.footnote)
+            Button(button, action: action)
+                .buttonStyle(.plain)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(color)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+        }
+    }
 }
 
 /// Follows a finger along the waveform. A plain control, because the list's own sideways gestures (reply, back) would

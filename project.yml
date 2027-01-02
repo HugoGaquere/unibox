@@ -30,6 +30,7 @@ targets:
         LSApplicationCategoryType: public.app-category.social-networking
         UILaunchScreen: {}
         NSMicrophoneUsageDescription: Pip uses the microphone to record voice messages.
+        NSSpeechRecognitionUsageDescription: Pip turns voice messages into text when you ask for it. Audio stays on this iPhone.
         NSCameraUsageDescription: Pip uses the camera to take photos you send.
         NSPhotoLibraryAddUsageDescription: Pip adds the photos and videos you choose to save.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

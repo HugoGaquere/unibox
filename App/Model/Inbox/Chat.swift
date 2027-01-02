@@ -19,6 +19,12 @@ struct Chat: Identifiable, Hashable {
     var isFavourite = false
     var isArchived = false
     var isMuted = false
+    /// Kept out of the inbox until someone names or answers you.
+    var isLowPriority = false
+    /// When a snoozed chat comes back. Nil once that time has come.
+    var snoozedUntil: Date?
+    /// Since when a snoozed chat is back, until it is opened.
+    var snoozeEnded: Date?
     var isInvite = false
     /// A conversation with a bridge's own bot, used to manage that bridge.
     var isBridgeChat = false
@@ -37,13 +43,21 @@ struct Chat: Identifiable, Hashable {
 
     var isUnread: Bool { unreadCount > 0 || isMarkedUnread }
 
+    /// A low priority chat that shows in the inbox all the same.
+    var needsYou: Bool { isLowPriority && mentionsMe && isUnread }
+
+    enum Place { case inbox, lowPriority, archive }
+
+    /// Archive comes first: another app may archive a chat that has low priority here.
+    var place: Place { isArchived ? .archive : isLowPriority ? .lowPriority : .inbox }
+
     /// "WhatsApp", or "WhatsApp · 6 people" for a group.
     var subtitle: String { isDirect ? network.title : "\(network.title) · \(memberCount) people" }
 }
 
 /// The inbox list: chats that need an answer first, then everything else. Each chat appears once.
 struct InboxSections: Equatable {
-    enum Folder { case inbox, favourites, archived }
+    enum Folder { case inbox, favourites, lowPriority, archived }
 
     var unread: [Chat] = []
     var recent: [Chat] = []
@@ -51,16 +65,25 @@ struct InboxSections: Equatable {
     var isEmpty: Bool { unread.isEmpty && recent.isEmpty }
 
     init(chats: [Chat], folder: Folder = .inbox, network: Network? = nil) {
-        for chat in chats where !chat.isInvite && !chat.isBridgeChat {
+        var returned: [Chat] = []
+        for chat in chats where !chat.isInvite && !chat.isBridgeChat && chat.snoozedUntil == nil {
             guard network == nil || chat.network == network else { continue }
+            // Wherever it was, a chat that comes back does so in the inbox.
+            if chat.snoozeEnded != nil {
+                if folder == .inbox { returned.append(chat) }
+                continue
+            }
             switch folder {
-            case .inbox: if chat.isArchived { continue }
+            case .inbox: if chat.place != .inbox, chat.place != .lowPriority || !chat.needsYou { continue }
             case .favourites: if chat.isArchived || !chat.isFavourite { continue }
+            case .lowPriority: if chat.place != .lowPriority { continue }
             case .archived: if !chat.isArchived { continue }
             }
-            // Muted chats never ask for attention, so they stay in Recent.
-            if chat.isUnread && !chat.isMuted { unread.append(chat) } else { recent.append(chat) }
+            // Muted chats never ask for attention, so they stay in Recent. Low priority ones only when someone needs you.
+            let asksAttention = chat.isLowPriority ? chat.needsYou && folder != .lowPriority : chat.isUnread && !chat.isMuted
+            if asksAttention { unread.append(chat) } else { recent.append(chat) }
         }
+        unread = returned.sorted { ($0.snoozeEnded ?? .distantPast) > ($1.snoozeEnded ?? .distantPast) } + unread
     }
 }
 
@@ -152,8 +175,8 @@ extension TimelineItemContent {
     var previewSymbol: String? {
         guard case .msgLike(let content) = self, case .message(let message) = content.kind else { return nil }
         return switch message.msgType {
-        case .image: "photo"
-        case .video: "video"
+        case .image(let image): SharedPost(captionHTML: image.formattedCaption?.body)?.kind.symbol ?? "photo"
+        case .video(let video): SharedPost(captionHTML: video.formattedCaption?.body)?.kind.symbol ?? "video"
         case .audio(let audio): audio.voice == nil ? "music.note" : "waveform"
         case .file: "doc"
         case .location: "mappin.and.ellipse"
@@ -167,8 +190,8 @@ extension MsgLikeKind {
         switch self {
         case .message(let message):
             switch message.msgType {
-            case .image: "Photo"
-            case .video: "Video"
+            case .image(let image): SharedPost(captionHTML: image.formattedCaption?.body)?.kind.title ?? "Photo"
+            case .video(let video): SharedPost(captionHTML: video.formattedCaption?.body)?.kind.title ?? "Video"
             case .audio(let audio) where audio.voice != nil:
                 // "Voice message · 0:18"
                 (["Voice message"] + [audio.audio?.duration ?? audio.info?.duration].compactMap { $0?.clock }).joined(separator: " · ")

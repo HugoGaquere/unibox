@@ -35,7 +35,7 @@ final class ServerTests: XCTestCase {
         let account = try await signIn()
         let inbox = try await Inbox(account: account)
         await inbox.resume()
-        try await wait("all chats") { inbox.chats.count >= 11 && inbox.chats.allSatisfy { !$0.preview.isEmpty } }
+        try await wait("all chats") { inbox.chats.count >= 12 && inbox.chats.allSatisfy { !$0.preview.isEmpty } }
         try await wait("unread count") { inbox.chats.first { $0.name == "Alice Martin" }?.unreadCount == 2 }
 
         try await wait("message requests") { inbox.requests.contains { $0.name == "Alex Reed" } }
@@ -45,7 +45,7 @@ final class ServerTests: XCTestCase {
         let visible = inbox.acceptedChats.filter { !$0.isBridgeChat && !["June Park", "Lee Ng"].contains($0.name) }
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: visible.map { ($0.name, $0.network) }),
                        ["Alice Martin": .whatsapp, "Lea Petit": .whatsapp, "Tom Weber": .whatsapp,
-                        "Studio Nord": .instagram, "Weekend hike": .messenger, "Sam": .matrix])
+                        "Studio Nord": .instagram, "Nina Roy": .instagram, "Weekend hike": .messenger, "Sam": .matrix])
         let alice = try XCTUnwrap(inbox.chats.first { $0.name == "Alice Martin" })
         XCTAssertEqual(alice.preview, "See you at eight!")
         XCTAssertTrue(alice.isDirect)
@@ -62,7 +62,7 @@ final class ServerTests: XCTestCase {
         let restored = try await MatrixAccount.restore(stored)
         let restoredInbox = try await Inbox(account: restored)
         await restoredInbox.resume()
-        try await wait("chats after restoring") { restoredInbox.chats.count >= 11 }
+        try await wait("chats after restoring") { restoredInbox.chats.count >= 12 }
         await restoredInbox.close()
         await restored.signOut()
         SessionStore.clear()
@@ -403,6 +403,127 @@ final class ServerTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(200))
         }
         XCTAssertTrue(messages(old).contains { $0.plainText == "Message number 120" })
+
+        await inbox.close()
+        await account.signOut()
+    }
+
+    func testLowPriorityIsKeptInTheAccount() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        try await wait("Lea in the list") { inbox.chats.contains { $0.name == "Lea Petit" } }
+        var lea: Chat { inbox.chats.first { $0.name == "Lea Petit" }! }
+        func ids(_ folder: InboxSections.Folder) -> Set<String> {
+            let sections = InboxSections(chats: inbox.acceptedChats, folder: folder)
+            return Set((sections.unread + sections.recent).map(\.id))
+        }
+
+        let isMoved = await inbox.perform(.lowPriority, on: lea)
+        XCTAssertTrue(isMoved)
+        XCTAssertEqual(lea.place, .lowPriority)
+        XCTAssertTrue(ids(.lowPriority).contains(lea.id))
+        XCTAssertFalse(ids(.inbox).contains(lea.id))
+        XCTAssertFalse(ids(.archived).contains(lea.id))
+
+        // It follows the account, and the archive takes its place.
+        let second = try await signIn()
+        let secondInbox = try await Inbox(account: second)
+        await secondInbox.resume()
+        try await wait("low priority elsewhere") { secondInbox.chats.contains { $0.name == "Lea Petit" && $0.isLowPriority } }
+        let before = lea
+        await inbox.setArchived(lea, true)
+        try await wait("archived") { lea.place == .archive && !lea.isLowPriority }
+        await inbox.move(before, to: before.place)
+        try await wait("back in low priority") { lea.place == .lowPriority }
+        await inbox.perform(.lowPriority, on: lea)
+        try await wait("back in the inbox") { lea.place == .inbox }
+
+        for inbox in [inbox, secondInbox] { await inbox.close() }
+        for account in [account, second] { await account.signOut() }
+    }
+
+    func testSnoozedChatsComeBack() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        try await wait("Lea in the list") { inbox.chats.contains { $0.name == "Lea Petit" } }
+        var lea: Chat { inbox.chats.first { $0.name == "Lea Petit" }! }
+
+        await inbox.snooze(lea, until: .now.addingTimeInterval(4), alerts: true)
+        XCTAssertNotNil(lea.snoozedUntil)
+        XCTAssertEqual(inbox.snoozedChats.map(\.id), [lea.id])
+        XCTAssertFalse(InboxSections(chats: inbox.acceptedChats).unread.contains(lea))
+        try await wait("the end of the snooze") { lea.snoozeEnded != nil }
+        XCTAssertEqual(InboxSections(chats: inbox.acceptedChats).unread.first?.id, lea.id)
+        XCTAssertTrue(inbox.snoozedChats.isEmpty)
+
+        let conversation = try await open("Lea Petit", in: inbox)
+        try await wait("an ordinary chat again") { lea.snoozeEnded == nil }
+        await conversation.close()
+        await inbox.close()
+        await account.signOut()
+    }
+
+    func testIncognitoReadsWithoutTellingAnyone() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let mine = try await open("Lea Petit", in: inbox)
+        let leaAccount = try await signIn("whatsapp_2")
+        let leaInbox = try await Inbox(account: leaAccount)
+        await leaInbox.resume()
+        let hers = try await open("Demo", in: leaInbox)
+        func isRead(_ text: String) -> Bool { messages(hers).contains { $0.plainText == text && $0.readAt != nil } }
+
+        let isSaved = await inbox.settings.setIncognito(mine.chat.id, true)
+        XCTAssertTrue(isSaved)
+        hers.draft.text = "Just for you"
+        await hers.send()
+        try await wait("the message") { self.messages(mine).last?.plainText == "Just for you" }
+        try await wait("an unread chat") { inbox.chat(mine.chat.id)?.isUnread == true }
+        await mine.markRead()
+        try await wait("a read chat") { inbox.chat(mine.chat.id)?.isUnread == false }
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertFalse(isRead("Just for you"))
+
+        // Without a choice of its own, the chat follows the app.
+        await inbox.settings.setIncognito(mine.chat.id, nil)
+        XCTAssertFalse(inbox.settings.isIncognito(mine.chat.id))
+        hers.draft.text = "For everyone"
+        await hers.send()
+        try await wait("the next message") { self.messages(mine).last?.plainText == "For everyone" }
+        await mine.markRead()
+        try await wait("a read receipt") { isRead("For everyone") }
+
+        for inbox in [inbox, leaInbox] { await inbox.close() }
+        for account in [account, leaAccount] { await account.signOut() }
+    }
+
+    func testSharedReels() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let nina = try await open("Nina Roy", in: inbox)
+        func message(_ name: String) -> Message? { messages(nina).first { $0.post?.url.path().contains(name) == true } }
+        try await wait("both reels") { message("Abc123") != nil && message("Def456") != nil }
+        let (preview, reel) = (try XCTUnwrap(message("Def456")), try XCTUnwrap(message("Abc123")))
+        XCTAssertEqual(preview.content.kind, "image")
+        XCTAssertEqual(preview.plainText, "@northtrails\nSunrise above the clouds")
+        XCTAssertEqual(reel.plainText, "Reel")
+        XCTAssertEqual(reel.post?.url.absoluteString, "https://www.instagram.com/reel/Abc123/?id=1")
+
+        guard case .video(let file, _, _, _, let caption) = reel.content else { return XCTFail("Wrong content") }
+        XCTAssertNil(caption)
+        let player = InlinePlayer()
+        await player.toggle(reel.id, mimeType: file.mimeType) { try await inbox.media.download(file) }
+        XCTAssertNil(player.failedId)
+        try await wait("the reel playing") { player.progress > 0 }
+        player.pause(unlessIn: [reel.id])
+        XCTAssertTrue(player.isPlaying)
+        player.pause(unlessIn: [preview.id])
+        XCTAssertFalse(player.isPlaying)
+        player.stop()
 
         await inbox.close()
         await account.signOut()

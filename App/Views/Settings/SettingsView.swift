@@ -32,6 +32,7 @@ struct SettingsView: View {
                     NavigationLink { InboxSettingsScreen() } label: { Label("Inbox", systemImage: "tray") }
                     NavigationLink { WritingScreen() } label: { Label("Writing", systemImage: "pencil") }
                     NavigationLink { VoiceScreen() } label: { Label("Voice and media", systemImage: "waveform") }
+                    NavigationLink { PrivacyScreen(inbox: inbox) } label: { Label("Privacy", systemImage: "hand.raised") }
                     NavigationLink { AppearanceScreen() } label: {
                         LabeledContent { Text(appearance.title).foregroundStyle(Theme.secondary) } label: { Label("Appearance", systemImage: "moon") }
                     }
@@ -193,6 +194,7 @@ private struct AppearanceScreen: View {
 private struct VoiceScreen: View {
     @Environment(VoicePlayer.self) private var player
     @AppStorage(VoicePlayer.raiseToListenKey) private var raisesToListen = true
+    @AppStorage(SpeechService.languageKey) private var language = ""
 
     var body: some View {
         Form {
@@ -205,6 +207,19 @@ private struct VoiceScreen: View {
             } footer: {
                 Text("Lift your iPhone to your ear during playback to use the earpiece.").foregroundStyle(Theme.secondary)
             }
+            Section {
+                NavigationLink { SpokenLanguageScreen() } label: {
+                    LabeledContent("Spoken language") {
+                        Text(SpokenLanguageScreen.name(of: language.isEmpty ? SpeechService.language() : Locale(identifier: language)))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+            } header: {
+                Text("Transcription")
+            } footer: {
+                Text("Audio stays on this iPhone.").foregroundStyle(Theme.secondary)
+            }
+            .headerProminence(.increased)
         }
         .navigationTitle("Voice and media")
         .navigationBarTitleDisplayMode(.inline)

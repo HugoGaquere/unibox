@@ -6,6 +6,7 @@ struct MessageRow: View {
     let conversation: Conversation
     let overlays: ConversationOverlays
     @Environment(\.mediaLoader) private var loader
+    @Environment(Transcripts.self) private var transcripts
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isOpening = false
 
@@ -101,7 +102,7 @@ struct MessageRow: View {
             if !message.isOwn { Spacer(minLength: 0) }
         }
         .padding(.horizontal, 17)
-        .padding(.top, startsRun ? 12 : 5)
+        .padding(.top, startsRun ? 12 : 3)
     }
 
     // MARK: - Bubble
@@ -117,7 +118,7 @@ struct MessageRow: View {
             .contextMenu { actions(message) }
             // Simultaneous, so that links in the text open without waiting for a second tap.
             .simultaneousGesture(TapGesture(count: 2).onEnded { react(to: message) }, including: canDoubleTap(message) ? .all : .subviews)
-            .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls))
+            .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls || message.post != nil))
             .accessibilityActions {
                 if conversation.canReply(to: message) {
                     Button("Reply to \(message.isOwn ? "yourself" : message.senderName.firstWord)") { overlays.reply(to: message) }
@@ -126,7 +127,7 @@ struct MessageRow: View {
     }
 
     private func canDoubleTap(_ message: Message) -> Bool {
-        guard reactsToDoubleTap, case .text = message.content else { return false }
+        guard reactsToDoubleTap, message.post == nil, case .text = message.content else { return false }
         return conversation.canReact(to: message)
     }
 
@@ -137,13 +138,20 @@ struct MessageRow: View {
 
     @ViewBuilder private func bubbleContent(_ message: Message) -> some View {
         switch message.content {
+        case .text where message.post != nil:
+            if let post = message.post { SharedPostCard(post: post) }
         case .text(let text):
             filled(message) {
                 Text(text).tint(message.isOwn ? Theme.onAction : Theme.action)
             }
+        case .image(let media, let aspectRatio, _) where message.post != nil:
+            if let post = message.post {
+                SharedPostCard(post: post, picture: automatic(media), aspectRatio: aspectRatio,
+                               onPicture: post.kind == .post ? { showPhoto(message) } : nil)
+            }
         case .image(let media, let aspectRatio, let caption):
             VStack(alignment: .leading, spacing: 5) {
-                Button { overlays.photo = OpenedPhoto(message) } label: {
+                Button { showPhoto(message) } label: {
                     Theme.incoming
                         .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
                         .overlay { RemoteImage(media: automatic(media), size: 900) { Image(systemName: "photo").foregroundStyle(Theme.secondary) } }
@@ -152,6 +160,19 @@ struct MessageRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Photo")
+                if let caption { filled(message) { Text(caption) } }
+            }
+        case .video(let file, let thumbnail, let aspectRatio, _, let caption) where message.post != nil:
+            VStack(alignment: .leading, spacing: 5) {
+                if let post = message.post {
+                    ReelBubble(id: message.id, post: post, file: file, thumbnail: automatic(thumbnail), aspectRatio: aspectRatio,
+                               player: overlays.reels) {
+                        open(file)
+                    } load: {
+                        guard let loader else { throw ActionError("This video can't be loaded.") }
+                        return try await loader.download(file)
+                    }
+                }
                 if let caption { filled(message) { Text(caption) } }
             }
         case .video(let file, let thumbnail, let aspectRatio, let duration, let caption):
@@ -179,10 +200,8 @@ struct MessageRow: View {
             filled(message) {
                 VoiceBubble(source: playerSource(message), duration: duration, waveform: waveform,
                             color: message.isOwn ? Theme.onAction : Theme.action,
-                            buttonColor: message.isOwn ? Theme.action : Theme.onAction) {
-                    guard let loader else { throw ActionError("This voice message can't be loaded.") }
-                    return try await loader.playable(file)
-                }
+                            buttonColor: message.isOwn ? Theme.action : Theme.onAction,
+                            onChangeLanguage: { overlays.showsLanguages = true }) { try await playable(file) }
             }
         case .file(let file, let size, let caption):
             filled(message) {
@@ -210,11 +229,10 @@ struct MessageRow: View {
         }
     }
 
-    /// The event's own ID stays the same when the chat is opened again, so the bubble still knows that it is playing.
     private func playerSource(_ message: Message) -> VoicePlayer.Source {
         let chat = conversation.chat
         let sender = message.isOwn ? "You" : message.senderName.firstWord
-        return VoicePlayer.Source(id: message.eventId ?? message.id, title: chat.isDirect ? chat.name : "\(sender) · \(chat.name)",
+        return VoicePlayer.Source(id: message.voiceId, title: chat.isDirect ? chat.name : "\(sender) · \(chat.name)",
                                   route: message.eventId.map { .message(chatId: chat.id, eventId: $0) } ?? .chat(chat.id))
     }
 
@@ -240,8 +258,19 @@ struct MessageRow: View {
     /// Pictures from someone you haven't accepted load only when you tap them.
     private func automatic(_ media: Media?) -> Media? { conversation.isRequest ? nil : media }
 
+    private func playable(_ file: RemoteFile) async throws -> URL {
+        guard let loader else { throw ActionError("This voice message can't be loaded.") }
+        return try await loader.playable(file)
+    }
+
+    private func showPhoto(_ message: Message) {
+        overlays.reels.pause()
+        overlays.photo = OpenedPhoto(message)
+    }
+
     private func open(_ file: RemoteFile) {
         guard !isOpening, let loader else { return }
+        overlays.reels.pause()
         isOpening = true
         Task {
             do { overlays.file = try await loader.download(file) } catch { conversation.errorMessage = friendlyMessage(for: error) }
@@ -341,6 +370,20 @@ struct MessageRow: View {
             }
             if case .text = message.content {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
+            }
+            if case .voice(let file, _, _) = message.content {
+                let id = message.voiceId
+                if transcripts.states[id] == nil {
+                    Button("Transcribe", systemImage: "text.quote") { transcripts.show(id) { try await playable(file) } }
+                } else {
+                    if case .text(let text) = transcripts.states[id] {
+                        Button("Copy transcript", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                    }
+                    Button("Hide transcript", systemImage: "text.quote") { transcripts.hide(id) }
+                }
+            }
+            if let post = message.post {
+                Button("Open in \(post.appName)", systemImage: "arrow.up.forward.app") { overlays.open(post) }
             }
             if message.canBeForwarded, !conversation.isRequest {
                 Button("Forward", systemImage: "arrowshape.turn.up.right") { overlays.forward([message]) }

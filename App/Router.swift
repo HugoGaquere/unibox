@@ -11,7 +11,9 @@ enum Route: Hashable {
     case member(Member, chatId: String)
     case sharedMedia(chatId: String)
     case network(Network)
-    case unread, archived, invitations, requests, hiddenRequests
+    /// Whether this chat's reading stays private.
+    case readReceipts(chatId: String)
+    case unread, lowPriority, snoozed, archived, invitations, requests, hiddenRequests
 }
 
 /// Where the user is in the app, and what any screen can ask for.
@@ -24,10 +26,20 @@ final class Router {
         let action: () async -> Void
     }
 
+    /// Something that didn't work, and can be tried again.
+    struct Failure {
+        let title: String
+        let detail: String
+        let retry: () async -> Void
+    }
+
     var path: [Route] = []
     var showsSettings = false
     /// A network whose own app couldn't be opened.
     var missingApp: Network?
+    /// The chat to choose a time for.
+    var snoozing: Chat?
+    var failure: Failure?
     private(set) var undo: Undo?
     /// Gets a screen's content ready, so that it is complete when it slides in.
     @ObservationIgnored var prepare: ((Route) async -> Void)?
@@ -65,6 +77,8 @@ final class Router {
     func reset() {
         path = []
         showsSettings = false
+        snoozing = nil
+        failure = nil
         undo = nil
         prepare = nil
     }

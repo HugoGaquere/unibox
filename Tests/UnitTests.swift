@@ -87,6 +87,187 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(InboxSections(chats: chats, folder: .archived).unread.map(\.id), ["archived"])
     }
 
+    func testLowPriorityOnlyShowsWhenSomeoneNeedsYou() {
+        var quiet = chat("quiet", unread: 3); quiet.isLowPriority = true
+        var named = chat("named", unread: 1); named.isLowPriority = true; named.mentionsMe = true; named.isMuted = true
+        var read = chat("read"); read.isLowPriority = true; read.mentionsMe = true
+        var archived = chat("archived"); archived.isLowPriority = true; archived.isArchived = true
+        let chats = [chat("new", unread: 1), quiet, named, read, archived]
+
+        XCTAssertEqual(InboxSections(chats: chats).unread.map(\.id), ["new", "named"])
+        XCTAssertEqual(InboxSections(chats: chats).recent, [])
+        XCTAssertEqual(InboxSections(chats: chats, folder: .lowPriority).recent.map(\.id), ["quiet", "named", "read"])
+        XCTAssertEqual(InboxSections(chats: chats, folder: .lowPriority).unread, [])
+        XCTAssertEqual(InboxSections(chats: chats, folder: .archived).recent.map(\.id), ["archived"])
+    }
+
+    func testSnoozedChatsStayAwayThenComeFirst() {
+        var away = chat("away", unread: 9); away.snoozedUntil = .distantFuture; away.isFavourite = true
+        var early = chat("early"); early.snoozeEnded = Date(timeIntervalSince1970: 10); early.isArchived = true
+        var late = chat("late"); late.snoozeEnded = Date(timeIntervalSince1970: 20)
+        let chats = [chat("new", unread: 1), early, away, late]
+
+        XCTAssertEqual(InboxSections(chats: chats).unread.map(\.id), ["late", "early", "new"])
+        for folder in [InboxSections.Folder.favourites, .archived, .lowPriority] { XCTAssertTrue(InboxSections(chats: chats, folder: folder).isEmpty) }
+    }
+
+    func testSnoozeTimes() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Brussels"))
+        func presets(_ day: Int, _ hour: Int) throws -> [String] {
+            // 1 January 2027 is a Friday.
+            let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour, minute: 30)))
+            return SnoozePreset.all(now: now, calendar: calendar).map { preset in
+                let parts = calendar.dateComponents([.day, .hour], from: preset.date)
+                return "\(preset.title) \(parts.day ?? 0) \(parts.hour ?? 0)"
+            }
+        }
+        XCTAssertEqual(try presets(1, 9), ["Later today 1 18", "Tomorrow 2 9", "Next Monday 4 9"])
+        XCTAssertEqual(try presets(1, 18), ["Tomorrow 2 9", "Next Monday 4 9"])
+        // Tomorrow is Monday, so it isn't offered twice. On a Monday, the next one is a week away.
+        XCTAssertEqual(try presets(3, 8), ["Later today 3 18", "Tomorrow 4 9"])
+        XCTAssertEqual(try presets(4, 8), ["Later today 4 18", "Tomorrow 5 9", "Next Monday 11 9"])
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 9, minute: 30)))
+        XCTAssertEqual(calendar.dateComponents([.hour, .minute], from: SnoozePreset.custom(now: now, calendar: calendar)), DateComponents(hour: 11, minute: 0))
+    }
+
+    func testChatSettingsSurviveWhatTheyDontKnow() throws {
+        var settings = SavedChatSettings()
+        settings.lowPriority = ["!a:example.org"]
+        settings.snoozed["!b:example.org"] = .init(until: Date(timeIntervalSince1970: 1_800_000_000), alerts: true)
+        settings.isIncognito = true
+        settings.incognito["!c:example.org"] = false
+        let data = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(SavedChatSettings.self, from: data), settings)
+        // Matrix refuses numbers with decimals.
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("1800000000000"))
+        let other = #"{"snoozed": "never", "isIncognito": true, "colour": 3}"#
+        let read = try JSONDecoder().decode(SavedChatSettings.self, from: Data(other.utf8))
+        XCTAssertTrue(read.isIncognito)
+        XCTAssertTrue(read.snoozed.isEmpty)
+    }
+
+    @MainActor
+    func testAChangeTheServerRefusesIsTakenBack() async throws {
+        let session = #"{"accessToken": "", "userId": "@a:b", "deviceId": "", "homeserverUrl": "http://localhost:1", "usesStableSync": true, "storeId": "", "storeKey": ""}"#
+        let settings = ChatSettings(account: try JSONDecoder().decode(StoredSession.self, from: Data(session.utf8)), cache: nil)
+        // As long as the choice isn't known, nobody is told.
+        let isPrivate = await settings.readsPrivately("!a:b")
+        XCTAssertTrue(isPrivate)
+        XCTAssertFalse(settings.isIncognito)
+        let change = Task { await settings.setLowPriority("!a:b", true) }
+        let isSaved = await change.value
+        XCTAssertFalse(isSaved)
+        XCTAssertFalse(settings.marked(chat("!a:b")).isLowPriority)
+    }
+
+    // MARK: - Shared posts
+
+    func testSharedPostsAreRecognised() {
+        let reel = SharedPost(captionHTML: #"<p><a href="https://www.instagram.com/reel/Abc/?id=1&amp;x=2">https://www.instagram.com/reel/Abc/</a></p>"#)
+        XCTAssertEqual(reel?.kind, .reel)
+        XCTAssertEqual(reel?.url.absoluteString, "https://www.instagram.com/reel/Abc/?id=1&x=2")
+        XCTAssertNil(reel?.caption)
+        XCTAssertEqual(reel?.appName, "Instagram")
+
+        let post = SharedPost(captionHTML: #"<strong>studio &amp; co</strong><br>New <em>work</em><p><a href="https://instagram.com/p/Xyz">instagram.com/p/Xyz</a></p>"#)
+        XCTAssertEqual(post?.kind, .post)
+        XCTAssertEqual(post?.caption, "studio & co\nNew work")
+        let messenger = SharedPost(captionHTML: #"<a href="https://www.facebook.com/share/r/Abc/">Look at this</a><br><br>https://www.facebook.com/share/r/Abc/"#)
+        XCTAssertEqual(messenger?.kind, .reel)
+        XCTAssertEqual(messenger?.caption, "Look at this")
+        XCTAssertEqual(messenger?.appName, "Facebook")
+        XCTAssertEqual(SharedPost(captionHTML: #"<a href="https://www.instagram.com/stories/nina/123">Story</a>"#)?.kind, .story)
+        XCTAssertEqual(SharedPost(captionHTML: #"<a href="https://www.instagram.com/nina/reel/123/">a</a>"#)?.kind, .reel)
+    }
+
+    func testOtherLinksAreNotSharedPosts() {
+        for html in [#"<a href="https://www.instagram.com/nina/">Nina</a>"#, #"<a href="https://instagram.com.example.org/reel/1">a</a>"#,
+                     #"<a href="https://notinstagram.com/reel/1">a</a>"#, #"<a href="javascript:instagram.com/reel/1">a</a>"#,
+                     "https://www.instagram.com/reel/Abc/"] {
+            XCTAssertNil(SharedPost(captionHTML: html), html)
+        }
+        XCTAssertNil(SharedPost(captionHTML: nil))
+        XCTAssertEqual(SharedPost(text: " https://www.instagram.com/reel/Abc/ ")?.kind, .reel)
+        XCTAssertNil(SharedPost(text: "Look: https://www.instagram.com/reel/Abc/"))
+        XCTAssertNil(SharedPost(text: "https://example.org/reel/Abc/"))
+    }
+
+    // MARK: - Transcripts
+
+    func testTranscriptsKeepEverySentence() {
+        // Starts over after a pause, with or without saying so.
+        var new = TranscriptBuilder()
+        new.add("Let's", endsUtterance: false)
+        new.add("Let's take the early train", endsUtterance: false)
+        new.add("Let's take the early train.", endsUtterance: true)
+        new.add("We", endsUtterance: false)
+        new.add("We can meet at the station", endsUtterance: false)
+        new.add("Bring", endsUtterance: false)
+        new.add("Bring coffee.", endsUtterance: true)
+        new.add("Bring coffee.", endsUtterance: true)
+        XCTAssertEqual(new.text, "Let's take the early train. We can meet at the station Bring coffee.")
+
+        // Repeats everything so far.
+        var old = TranscriptBuilder()
+        old.add("Let's take the early train", endsUtterance: true)
+        old.add("Let's take the early train. We can meet", endsUtterance: true)
+        XCTAssertEqual(old.text, "Let's take the early train. We can meet")
+        XCTAssertEqual(TranscriptBuilder().text, "")
+    }
+
+    func testSpokenLanguageFollowsTheIPhone() {
+        let languages = ["en_AU", "en_GB", "fr_CA", "fr_FR"].map(Locale.init(identifier:))
+        XCTAssertEqual(SpeechService.best(of: languages, for: ["en-GB"])?.identifier, "en_GB")
+        XCTAssertEqual(SpeechService.best(of: languages, for: ["fr-BE", "en-GB"])?.identifier, "fr_FR")
+        XCTAssertEqual(SpeechService.best(of: languages, for: ["eo", "en-GB"])?.identifier, "en_GB")
+        XCTAssertNil(SpeechService.best(of: languages, for: ["eo"]))
+    }
+
+    @MainActor
+    func testTranscriptStates() async throws {
+        let settings = try XCTUnwrap(UserDefaults(suiteName: "transcripts"))
+        settings.set("en_GB", forKey: SpeechService.languageKey)
+        defer { settings.removePersistentDomain(forName: "transcripts") }
+        var runs = 0
+        let service = SpeechService(permission: { .unknown }, askPermission: { .allowed }) { url, _ in
+            runs += 1
+            switch url.lastPathComponent {
+            case "silent": throw SpeechService.Problem.noSpeech
+            case "slow": try await Task.sleep(for: .seconds(60))
+            default: break
+            }
+            return "Hello"
+        }
+        let transcripts = Transcripts(service: service, settings: settings)
+        func finish(_ id: String) async throws -> Transcripts.State? {
+            for _ in 0..<50 where transcripts.states[id] == .working { try await Task.sleep(for: .milliseconds(20)) }
+            return transcripts.states[id]
+        }
+        let load = { (name: String) in { URL(filePath: "/\(name)") } }
+
+        transcripts.show("a", load: load("a"))
+        XCTAssertEqual(transcripts.states["a"], .needsPermission)
+        await transcripts.askPermission(for: "a", load: load("a"))
+        XCTAssertEqual(transcripts.states["a"], .working)
+        var state = try await finish("a")
+        XCTAssertEqual(state, .text("Hello"))
+        transcripts.hide("a")
+        XCTAssertNil(transcripts.states["a"])
+        transcripts.show("a", load: load("a"))
+        XCTAssertEqual(transcripts.states["a"], .text("Hello"))
+        XCTAssertEqual(runs, 1)
+
+        // Giving up on one lets the next start.
+        await transcripts.askPermission(for: "b", load: load("slow"))
+        try await Task.sleep(for: .milliseconds(50))
+        transcripts.hide("b")
+        await transcripts.askPermission(for: "c", load: load("silent"))
+        state = try await finish("c")
+        XCTAssertEqual(state, .noSpeech)
+        XCTAssertNil(transcripts.states["b"])
+    }
+
     // MARK: - What each network allows
 
     func testRulesFollowWhatTheBridgeAnnounces() throws {
@@ -522,7 +703,7 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(swipes.left.actions, [.mute, .favourite])
         XCTAssertEqual(SwipeActions(rawValue: swipes.rawValue), swipes)
         // From a newer version, or damaged.
-        XCTAssertEqual(SwipeActions(rawValue: "snooze,read,full;none,none,button")?.right.actions, [.read])
+        XCTAssertEqual(SwipeActions(rawValue: "later,read,full;none,none,button")?.right.actions, [.read])
         XCTAssertNil(SwipeActions(rawValue: "read"))
     }
 

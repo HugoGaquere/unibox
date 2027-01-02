@@ -17,6 +17,7 @@ struct ConversationView: View {
     @State private var scrollToLatest = 0
     @FocusState private var isWriting: Bool
     @Environment(VoicePlayer.self) private var player
+    @Environment(Transcripts.self) private var transcripts
     @Environment(\.mediaLoader) private var loader
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -34,6 +35,7 @@ struct ConversationView: View {
     private var isOnline: Bool { inbox.connection != .offline }
     private var isFocused: Bool { conversation.focusedEventId != nil }
     private var problem: NetworkProblem? { chat.isBridgeChat ? nil : inbox.problem(with: chat.network) }
+    private var isIncognito: Bool { !chat.isBridgeChat && inbox.settings.isIncognito(chat.id) }
     private var canWrite: Bool { !conversation.isRequest || conversation.requestAnswer == .reply }
 
     private var focusedRowId: String? {
@@ -51,7 +53,7 @@ struct ConversationView: View {
             messages
                 .overlay { if conversation.rows.isEmpty { emptyState } }
                 .overlay(alignment: .bottomTrailing) { latestButton }
-                .modifier(EdgeBar(edge: .top) { warning })
+                .modifier(EdgeBar(edge: .top) { notices })
                 .modifier(EdgeBar(edge: .bottom) {
                     Group { if conversation.selection == nil { bottomBar } else { forwardButton } }.padding(.bottom, Self.gap(aboveEdge: screen.safeAreaInsets.bottom))
                 })
@@ -67,6 +69,10 @@ struct ConversationView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { Task { await conversation.saveDraft() } }
         }
+        // Voice messages and Reels take turns.
+        .onChange(of: player.isPlaying) { _, isPlaying in if isPlaying { overlays.reels.pause(keepsSound: true) } }
+        .onChange(of: overlays.reels.isPlaying) { _, isPlaying in if isPlaying, player.isPlaying { player.togglePlayback() } }
+        .onDisappear { overlays.reels.stop() }
         .onChange(of: conversation.draft.mode) { _, mode in if mode != .new { isWriting = true } }
         .onChange(of: overlays.writingRequests) { isWriting = true }
         .sensoryFeedback(.error, trigger: failedCount) { old, new in new > old }
@@ -106,15 +112,22 @@ struct ConversationView: View {
         inset > 0 && inset < 60 ? max(0, 12 - inset) : 12
     }
 
-    /// The voice message being played shows more controls, and circles take room while selecting.
+    /// The voice message being played shows more controls, a transcript takes room, and so do circles while selecting.
     private var resizedRows: [String: String] {
         if conversation.selection != nil {
             return Dictionary(conversation.messages.map { ($0.id, "selecting") }, uniquingKeysWith: { first, _ in first })
         }
-        let (current, failed) = (player.currentId, player.failedId)
-        guard let id = current ?? failed,
-              let message = conversation.messages.last(where: { ($0.eventId ?? $0.id) == id }) else { return [:] }
-        return [message.id: failed != nil ? "failed" : player.isLoading ? "loading" : "playing"]
+        let transcripts = transcripts.states
+        let played = player.currentId ?? player.failedId
+        guard played != nil || !transcripts.isEmpty else { return [:] }
+        let playing = player.failedId != nil ? "failed" : player.isLoading ? "loading" : "playing"
+        var rows: [String: String] = [:]
+        for message in conversation.messages {
+            guard case .voice = message.content else { continue }
+            let parts = [message.voiceId == played ? playing : nil, transcripts[message.voiceId].map { "\($0)" }].compactMap { $0 }
+            if !parts.isEmpty { rows[message.id] = parts.joined(separator: " ") }
+        }
+        return rows
     }
 
     private var messages: some View {
@@ -126,6 +139,8 @@ struct ConversationView: View {
                 if isVisible { Task { await conversation.loadNewer() } }
             } onReachOldest: {
                 Task { await conversation.loadHistory() }
+            } onRowHidden: { visible in
+                overlays.reels.pause(unlessIn: visible)
             } canReply: { row in
                 conversation.selection == nil && row.message.map { conversation.canReply(to: $0) } ?? false
             } onReply: { row in
@@ -133,6 +148,7 @@ struct ConversationView: View {
             } rowView: { row in
                 MessageRow(row: row, conversation: conversation, overlays: overlays)
                     .environment(player)
+                    .environment(transcripts)
                     // Table cells don't inherit the environment, and they are reused for other rows.
                     .environment(\.mediaLoader, loader)
                     .environment(\.openURL, OpenURLAction { overlays.open($0) })
@@ -153,21 +169,53 @@ struct ConversationView: View {
         }
     }
 
-    @ViewBuilder private var warning: some View {
-        if let problem {
-            Button { router.open(.network(chat.network)) } label: {
-                WarningCard(title: problem.title(chat.network), detail: problem.detail, opensMore: true)
+    @ViewBuilder private var notices: some View {
+        if problem != nil || isIncognito {
+            VStack(spacing: 8) {
+                if let problem {
+                    Button { router.open(.network(chat.network)) } label: {
+                        WarningCard(title: problem.title(chat.network), detail: problem.detail, opensMore: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if isIncognito { incognitoStrip }
             }
-            .buttonStyle(.plain)
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
         }
+    }
+
+    private var incognitoStrip: some View {
+        HStack {
+            Text("Incognito").foregroundStyle(Theme.label)
+                .accessibilityLabel("Incognito on for \(chat.name). Replying can mark messages as read.")
+            Spacer()
+            Button("Change") { router.open(.readReceipts(chatId: chat.id)) }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.action)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+        }
+        .font(.body.weight(.semibold))
+        .padding(.horizontal, 20)
+        .frame(minHeight: 48)
+        .glass(in: Capsule())
     }
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
             if !typing.isEmpty { typingStrip }
             if conversation.isRequest { RequestPanel(conversation: conversation, inbox: inbox, onHide: onHide) }
+            if canWrite, isIncognito, chat.network != .matrix {
+                // On glass, because messages pass behind it. The strip at the top says it to VoiceOver.
+                Text("Replying can mark messages as read.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.label)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .glass(in: Capsule())
+                    .accessibilityHidden(true)
+            }
             if canWrite {
                 Composer(conversation: conversation, draft: conversation.draft, isOnline: isOnline, isPaused: problem?.kind == .signedOut,
                          isWriting: $isWriting, onSend: showLatest)

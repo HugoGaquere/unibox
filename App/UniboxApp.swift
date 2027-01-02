@@ -11,6 +11,7 @@ struct UniboxApp: App {
             RootView()
                 .environment(model)
                 .environment(model.player)
+                .environment(model.transcripts)
                 .environment(model.router)
                 .onAppear { appearance.apply() }
                 .onChange(of: appearance) { _, appearance in appearance.apply() }
