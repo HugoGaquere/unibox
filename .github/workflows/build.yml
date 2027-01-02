@@ -106,6 +106,12 @@ jobs:
                   name = re.sub(r'["<>:|*?/\\\r\n]', "", name)
                   shutil.copy(pathlib.Path("exported", item["exportedFileName"]), target / name)
           PY
+          # How the icon looks in each of the system's styles.
+          tool="$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"
+          for style in Default Dark ClearLight ClearDark TintedLight TintedDark; do
+            "$tool" App/Resources/AppIcon.icon --export-image --output-file "screenshots/icon-$style.png" \
+              --platform iOS --rendition "$style" --width 256 --height 256 --scale 1 || true
+          done
       - uses: actions/upload-artifact@v7
         if: always() && steps.test.outcome != 'skipped'
         with:

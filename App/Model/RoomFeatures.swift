@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a bridged chat supports, as announced by its bridge in a `com.beeper.room_features` event.
-struct RoomFeatures: Decodable, Equatable {
+struct RoomFeatures: Codable, Equatable {
     static let eventType = "com.beeper.room_features"
 
     /// -2 rejected, -1 dropped, 0 unsupported, 1 partial, 2 full.
@@ -18,7 +18,7 @@ struct RoomFeatures: Decodable, Equatable {
     var messageRequest: RequestFeatures?
 
     /// How a message request can be accepted from outside the network's own app.
-    struct RequestFeatures: Decodable, Equatable {
+    struct RequestFeatures: Codable, Equatable {
         var acceptWithMessage: Int?
         var acceptWithButton: Int?
 
@@ -28,7 +28,7 @@ struct RoomFeatures: Decodable, Equatable {
         }
     }
 
-    struct FileFeatures: Decodable, Equatable {
+    struct FileFeatures: Codable, Equatable {
         var caption: Int?
         var maxSize: Int?
         var mimeTypes: [String: Int]?

@@ -36,7 +36,7 @@ final class Inbox {
         self.account = account
         media = MediaLoader(client: account.client)
         search = MessageSearch(client: account.client, ownUserId: account.stored.userId)
-        bridges = BridgeInfo(homeserver: account.stored.homeserverUrl, accessToken: account.stored.accessToken)
+        bridges = BridgeInfo(homeserver: account.stored.homeserverUrl, accessToken: account.stored.accessToken, cache: account.bridgeCache)
         notifications = await account.client.getNotificationSettings()
         // Unread counts only cover the messages that were synced, so ask for more than the latest one.
         syncService = try await account.client.syncService().withOfflineMode().withRoomListTimelineLimit(limit: 20).finish()

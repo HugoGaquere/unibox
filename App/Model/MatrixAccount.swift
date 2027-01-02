@@ -63,6 +63,9 @@ struct MatrixAccount {
 
     // MARK: - Local database
 
+    /// Deleted with the rest of the account's data on sign-out.
+    var bridgeCache: URL { Self.folders(stored.storeId).data.appending(path: "bridges.json") }
+
     private static func builder(storeId: String, storeKey: String) throws -> ClientBuilder {
         let folders = folders(storeId)
         let searchIndex = folders.data.appending(path: "search")

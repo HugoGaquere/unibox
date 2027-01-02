@@ -29,6 +29,8 @@ final class Conversation {
     private(set) var acceptance = Acceptance.pending
     /// Set when an action failed, for an alert.
     var errorMessage: String?
+    /// Set when the user turned off the camera or the microphone for Pip.
+    var missingAccess: AccessError?
     /// Set when an edit was refused because the network's time limit has passed.
     var isEditTooLate = false
 
@@ -113,6 +115,10 @@ final class Conversation {
         guard focusedEventId == nil, !isRequest else { return }
         try? await timeline.markAsRead(receiptType: .read)
         if chat.isMarkedUnread { try? await room.setUnreadFlag(newValue: false) }
+    }
+
+    func show(_ error: Error) {
+        if let error = error as? AccessError { missingAccess = error } else { errorMessage = friendlyMessage(for: error) }
     }
 
     // MARK: - Writing
@@ -447,6 +453,9 @@ final class Conversation {
         }
     }
 }
+
+/// Something the user can only allow in the Settings app.
+enum AccessError: Error { case camera, microphone }
 
 struct ActionError: LocalizedError {
     let errorDescription: String?

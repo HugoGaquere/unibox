@@ -122,6 +122,23 @@ final class UniboxUITests: XCTestCase {
         capture("chat-dark")
     }
 
+    func testAppIcon() {
+        // The icon arrives a moment after the app is installed.
+        for (style, name) in [(XCUIDevice.Appearance.light, "home-screen"), (.dark, "home-screen-dark")] {
+            XCUIDevice.shared.appearance = style
+            XCUIDevice.shared.press(.home)
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let icon = springboard.icons["Pip"].firstMatch
+            for _ in 0..<4 where !(icon.exists && icon.isHittable) { springboard.swipeLeft() }
+            XCTAssertTrue(icon.waitForExistence(timeout: 10))
+            Thread.sleep(forTimeInterval: 2)
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
     func testSignInScreen() {
         app.launchEnvironment = ["UNIBOX_DEMO_SIGNED_OUT": "1"]
         app.launch()

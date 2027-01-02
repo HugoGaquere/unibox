@@ -221,6 +221,16 @@ private struct ConversationView: View {
         } message: {
             Text(conversation.errorMessage ?? "")
         }
+        .alert(conversation.missingAccess == .camera ? "Camera access is off" : "Microphone access is off",
+               isPresented: isPresent($conversation.missingAccess)) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(conversation.missingAccess == .camera ? "Allow Pip to use the camera in Settings to take photos."
+                : "Allow Pip to use the microphone in Settings to record voice messages.")
+        }
         .alert("Time to edit has passed", isPresented: $conversation.isEditTooLate) {
             Button("Copy changes") {
                 UIPasteboard.general.string = conversation.draft

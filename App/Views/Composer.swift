@@ -100,7 +100,7 @@ struct Composer: View {
                 .accessibilityLabel("Discard recording")
         } else if !conversation.mode.isEdit {
             AttachmentButton(rules: conversation.rules) { picked = PickedAttachments(items: $0) }
-                onError: { conversation.errorMessage = friendlyMessage(for: $0) }
+                onError: { conversation.show($0) }
         }
     }
 
@@ -223,7 +223,7 @@ struct Composer: View {
         player.stop()
         isWriting = false
         Task {
-            do { try await recorder.start(conversation.rules.voiceFormat) } catch { conversation.errorMessage = friendlyMessage(for: error) }
+            do { try await recorder.start(conversation.rules.voiceFormat) } catch { conversation.show(error) }
         }
     }
 
