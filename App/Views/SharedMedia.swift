@@ -49,7 +49,7 @@ private struct SharedMessages: View {
     @Environment(Router.self) private var router
     @State private var source: Conversation?
     @State private var hasFailed = false
-    @State private var openedImage: Media?
+    @State private var openedPhoto: OpenedPhoto?
     @State private var openedFile: URL?
     @State private var loadingId: String?
     @State private var errorMessage: String?
@@ -107,7 +107,7 @@ private struct SharedMessages: View {
         }
         .task { if source == nil { await open() } }
         .onDisappear { source?.stop() }
-        .fullScreenCover(item: $openedImage) { ImageViewer(media: $0) }
+        .fullScreenCover(item: $openedPhoto) { ImageViewer(photo: $0) }
         .quickLookPreview($openedFile)
         .alert("That didn't work", isPresented: isPresent($errorMessage)) {
             Button("OK") { errorMessage = nil }
@@ -133,7 +133,7 @@ private struct SharedMessages: View {
     @ViewBuilder private func tile(_ message: Message) -> some View {
         switch message.content {
         case .image(let media, _, _):
-            Button { openedImage = media } label: { square(media) }
+            Button { openedPhoto = OpenedPhoto(message) } label: { square(media) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Photo, \(message.senderName), \(message.date.formatted(date: .abbreviated, time: .omitted))")
         case .video(let file, let thumbnail, _, let duration, _):

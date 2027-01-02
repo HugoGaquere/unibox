@@ -157,7 +157,7 @@ private struct ConversationView: View {
     @State private var isLatestVisible = true
     @State private var scrollToLatest = 0
     @State private var messageToDelete: Message?
-    @State private var openedImage: Media?
+    @State private var openedPhoto: OpenedPhoto?
     @Environment(\.mediaLoader) private var loader
     @State private var openedFile: URL?
     @State private var reactionSheet: ReactionSheet?
@@ -240,7 +240,7 @@ private struct ConversationView: View {
         } message: {
             Text("Your original message hasn't changed.")
         }
-        .fullScreenCover(item: $openedImage) { ImageViewer(media: $0) }
+        .fullScreenCover(item: $openedPhoto) { ImageViewer(photo: $0) }
         .quickLookPreview($openedFile)
         .sheet(item: $reactionSheet) { sheet in
             switch sheet {
@@ -271,7 +271,7 @@ private struct ConversationView: View {
             } onReply: { row in
                 if let message = row.message { reply(to: message) }
             } rowView: { row in
-                MessageRow(row: row, conversation: conversation, messageToDelete: $messageToDelete, openedImage: $openedImage,
+                MessageRow(row: row, conversation: conversation, messageToDelete: $messageToDelete, openedPhoto: $openedPhoto,
                            openedFile: $openedFile, reactionSheet: $reactionSheet, onReply: reply) { router.openApp(of: chat.network, contactId: chat.contactId) }
                     .environment(player)
                     // Table cells don't inherit the environment, and they are reused for other rows.
@@ -395,34 +395,5 @@ struct QuoteView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-extension Media: Identifiable {
-    var id: String { url }
-}
-
-struct ImageViewer: View {
-    let media: Media
-    @Environment(\.dismiss) private var dismiss
-    @State private var zoom = 1.0
-    @GestureState private var pinch = 1.0
-
-    var body: some View {
-        RemoteImage(media: media, size: nil, contentMode: .fit) { ProgressView().tint(.white) }
-            .scaleEffect(zoom * pinch)
-            .gesture(MagnifyGesture()
-                .updating($pinch) { value, state, _ in state = value.magnification }
-                .onEnded { zoom = min(max(zoom * $0.magnification, 1), 5) })
-            .onTapGesture(count: 2) { withAnimation { zoom = zoom > 1 ? 1 : 2.5 } }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black)
-            .overlay(alignment: .topLeading) {
-                Button { dismiss() } label: { Glyph(symbol: "xmark", color: .white, size: 44) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
-                    .padding(16)
-            }
-            .environment(\.colorScheme, .dark)
     }
 }

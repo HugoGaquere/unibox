@@ -172,6 +172,26 @@ final class UniboxUITests: XCTestCase {
         capture("attach-menu")
     }
 
+    func testPhotoViewer() throws {
+        try launch()
+        chat("Alice Martin").tap()
+        let photo = app.buttons["Photo"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 1)
+        photo.tap()
+        XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 20))
+        capture("photo")
+        let picture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo from'")).firstMatch
+        picture.doubleTap()
+        XCTAssertTrue(app.buttons["Fit to screen"].waitForExistence(timeout: 5))
+        capture("photo-zoomed")
+        app.buttons["Fit to screen"].tap()
+        XCTAssertTrue(app.buttons["Zoom in"].waitForExistence(timeout: 5))
+        picture.swipeDown()
+        XCTAssertTrue(app.buttons["Zoom in"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(photo.isHittable)
+    }
+
     func testSwipeToReplyAndReactions() throws {
         try launch()
         chat("Alice Martin").tap()

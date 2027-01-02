@@ -5,7 +5,7 @@ struct MessageRow: View {
     let row: ConversationRow
     let conversation: Conversation
     @Binding var messageToDelete: Message?
-    @Binding var openedImage: Media?
+    @Binding var openedPhoto: OpenedPhoto?
     /// A video or file to show in the system viewer.
     @Binding var openedFile: URL?
     @Binding var reactionSheet: ReactionSheet?
@@ -128,7 +128,7 @@ struct MessageRow: View {
             }
         case .image(let media, let aspectRatio, let caption):
             VStack(alignment: .leading, spacing: 5) {
-                Button { openedImage = media } label: {
+                Button { openedPhoto = OpenedPhoto(message) } label: {
                     Theme.incoming
                         .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
                         .overlay { RemoteImage(media: automatic(media), size: 900) { Image(systemName: "photo").foregroundStyle(Theme.secondary) } }

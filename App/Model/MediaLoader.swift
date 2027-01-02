@@ -1,6 +1,8 @@
 import MatrixRustSDK
+import ImageIO
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// A picture on the Matrix server. `json` also carries the key when the file is encrypted.
 struct Media: Hashable {
@@ -70,6 +72,16 @@ final class MediaLoader: @unchecked Sendable {
                                                    useCache: true, tempDir: nil, progressWatcher: nil)
         guard try handle.persist(path: target.path) else { throw ActionError("The file couldn't be saved.") }
         return target
+    }
+
+    /// A photo with the file name its format asks for, to share or save.
+    func photoFile(_ media: Media) async throws -> URL {
+        let url = try await download(RemoteFile(media: media, name: "photo", mimeType: "image/jpeg"))
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(source),
+              let suffix = UTType(type as String)?.preferredFilenameExtension else { throw ActionError("This isn't a photo.") }
+        let named = url.deletingLastPathComponent().appending(path: "Photo.\(suffix)")
+        if !FileManager.default.fileExists(atPath: named.path) { try FileManager.default.copyItem(at: url, to: named) }
+        return named
     }
 
     /// A voice message in a format the iPhone can play.
