@@ -5,17 +5,20 @@ import SwiftUI
 struct ConversationScreen: View {
     let inbox: Inbox
     let chatId: String
+    /// The chat's place in the navigation path.
+    private let route: Route
     /// An older message to open the chat at, until the user goes to the latest ones.
-    @State var focusedEventId: String?
-    let onOpenNetwork: (Network) -> Void
+    @State private var focusedEventId: String?
 
-    init(inbox: Inbox, chatId: String, focusedEventId: String? = nil, onOpenNetwork: @escaping (Network) -> Void) {
+    init(inbox: Inbox, chatId: String, focusedEventId: String? = nil) {
         self.inbox = inbox
         self.chatId = chatId
+        route = focusedEventId.map { .message(chatId: chatId, eventId: $0) } ?? .chat(chatId)
         _focusedEventId = State(initialValue: focusedEventId)
-        self.onOpenNetwork = onOpenNetwork
     }
 
+    @Environment(Router.self) private var router
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var conversation: Conversation?
     @State private var failure: String?
     @State private var attempt = 0
@@ -28,7 +31,7 @@ struct ConversationScreen: View {
     var body: some View {
         Group {
             if let conversation {
-                ConversationView(conversation: conversation, inbox: inbox, onOpenNetwork: onOpenNetwork) { focusedEventId = nil }
+                ConversationView(conversation: conversation, inbox: inbox) { focusedEventId = nil } onHide: { hide(conversation.chat) }
                     .id(ObjectIdentifier(conversation))
             } else if let failure {
                 if focusedEventId != nil { missingMessage } else {
@@ -43,9 +46,20 @@ struct ConversationScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.conversation)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(conversation?.selection != nil)
+        .modifier(LegacyBarBackground())
         .toolbar {
-            if let chat = inbox.chat(chatId) ?? conversation?.chat {
-                ToolbarItem(placement: .principal) { header(chat) }
+            if let conversation, let selection = conversation.selection {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close", systemImage: "xmark") { conversation.selection = nil }.tint(Theme.label)
+                }
+                ToolbarItem(placement: .principal) { Text("\(selection.count) selected").font(.headline) }
+            } else if let chat = inbox.chat(chatId) ?? conversation?.chat {
+                if #available(iOS 26, *) {
+                    ToolbarItem(placement: .principal) { header(chat) }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .principal) { header(chat) }
+                }
                 ToolbarItem(placement: .topBarTrailing) { menu(chat) }
             }
         }
@@ -63,9 +77,20 @@ struct ConversationScreen: View {
         .onDisappear {
             guard let conversation else { return }
             Task {
-                await conversation.close()
+                await conversation.saveDraft()
                 await inbox.refresh(chatId)
+                // Another screen may just lie on top, such as the chat's details. The path is settled after the animation.
+                try? await Task.sleep(for: .milliseconds(600))
+                if !router.path.contains(route) { await conversation.close() }
             }
+        }
+    }
+
+    private func hide(_ chat: Chat) {
+        router.close(route)
+        Task {
+            guard await inbox.setArchived(chat, true) else { return }
+            router.offerUndo("Hidden in Pip") { await inbox.setArchived(chat, false) }
         }
     }
 
@@ -82,20 +107,30 @@ struct ConversationScreen: View {
     }
 
     private func header(_ chat: Chat) -> some View {
-        HStack(spacing: 9) {
-            Avatar(name: chat.name, media: chat.avatar, tint: chat.network.color, size: 36)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(chat.name).font(.headline).foregroundStyle(Theme.label).lineLimit(1)
-                Text(chat.subtitle).font(.footnote).foregroundStyle(chat.network.color).lineLimit(1)
+        Button { if !chat.isBridgeChat { router.open(.details(chatId: chat.id)) } } label: {
+            HStack(spacing: 9) {
+                if !typeSize.isAccessibilitySize {
+                    Avatar(name: chat.name, media: chat.avatar, tint: chat.network.color, size: 36)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(chat.name).font(.headline).foregroundStyle(Theme.label).lineLimit(1)
+                    Text(chat.subtitle).font(.footnote).foregroundStyle(chat.network.color).lineLimit(1)
+                }
             }
+            .contentShape(.rect)
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(chat.name), \(chat.subtitle)\(chat.isBridgeChat ? "" : ", chat details")")
+        .accessibilityAddTraits([.isHeader, .isButton])
+        .accessibilityIdentifier("chat-header")
     }
 
     private func menu(_ chat: Chat) -> some View {
         Menu("More", systemImage: "ellipsis") {
+            if !chat.isBridgeChat {
+                Button("Chat details", systemImage: "info.circle") { router.open(.details(chatId: chat.id)) }
+            }
             Button(chat.isFavourite ? "Remove from favourites" : "Favourite",
                    systemImage: chat.isFavourite ? "star.slash" : "star") {
                 Task { await inbox.setFavourite(chat, !chat.isFavourite) }
@@ -104,85 +139,68 @@ struct ConversationScreen: View {
                 Task { await inbox.setMuted(chat, !chat.isMuted) }
             }
         }
+        .tint(Theme.label)
+    }
+}
+
+/// Before iOS 26 the title needs the normal bar behind it, because messages scroll underneath.
+private struct LegacyBarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) { content } else { content.toolbarBackground(.visible, for: .navigationBar) }
     }
 }
 
 private struct ConversationView: View {
     @Bindable var conversation: Conversation
     let inbox: Inbox
-    let onOpenNetwork: (Network) -> Void
     /// Leaves an older message for the latest ones.
     let onShowLatest: () -> Void
+    /// Hides a message request in Pip.
+    let onHide: () -> Void
 
+    @Environment(Router.self) private var router
     @State private var typing: [String] = []
     @State private var isLatestVisible = true
     @State private var scrollToLatest = 0
     @State private var messageToDelete: Message?
-    @State private var openedImage: Media?
+    @State private var openedPhoto: OpenedPhoto?
     @Environment(\.mediaLoader) private var loader
     @State private var openedFile: URL?
-    @State private var player = VoicePlayer()
+    @State private var reactionSheet: ReactionSheet?
+    @State private var forwarding: Forwarding?
+    @Environment(VoicePlayer.self) private var player
     @FocusState private var isWriting: Bool
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var chat: Chat { conversation.chat }
     private var isOnline: Bool { inbox.connection != .offline }
     private var isFocused: Bool { conversation.focusedEventId != nil }
-
-    private var problem: NetworkProblem? {
-        conversation.chat.isBridgeChat ? nil : inbox.problem(with: conversation.chat.network)
-    }
+    private var problem: NetworkProblem? { chat.isBridgeChat ? nil : inbox.problem(with: chat.network) }
+    private var canWrite: Bool { !conversation.isRequest || conversation.requestAnswer == .reply }
 
     private var focusedRowId: String? {
         conversation.focusedEventId.flatMap { eventId in conversation.messages.first { $0.eventId == eventId }?.id }
     }
+
+    private var failedCount: Int { conversation.messages.count { $0.sendState == .failed } }
 
     private func showLatest() {
         if isFocused { onShowLatest() } else { scrollToLatest += 1 }
     }
 
     var body: some View {
-        MessageTable(rows: conversation.rows, focusedRowId: focusedRowId, scrollToLatest: scrollToLatest) { isVisible in
-            isLatestVisible = isVisible
-            if isVisible { Task { await conversation.loadNewer() } }
-        } onReachOldest: {
-            Task { await conversation.loadHistory() }
-        } rowView: { row in
-            MessageRow(row: row, conversation: conversation, messageToDelete: $messageToDelete, openedImage: $openedImage,
-                       openedFile: $openedFile)
-                .environment(player)
-                // Table cells don't inherit the environment, and they are reused for other rows.
-                .environment(\.mediaLoader, loader)
-                .id(row.id)
-        }
-        .overlay {
-            if conversation.rows.isEmpty {
-                if conversation.hasLoaded {
-                    ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right")
-                } else {
-                    ProgressView()
-                }
-            }
-        }
-        .overlay(alignment: .bottomTrailing) { latestButton }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let problem {
-                Button { onOpenNetwork(conversation.chat.network) } label: {
-                    WarningCard(title: problem.title(conversation.chat.network), detail: problem.detail, opensMore: true)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                if !typing.isEmpty { typingStrip }
-                Composer(conversation: conversation, isOnline: isOnline, isPaused: problem?.kind == .signedOut, isWriting: $isWriting,
-                         onSend: showLatest)
-            }
+        GeometryReader { screen in
+            messages
+                .overlay { if conversation.rows.isEmpty { emptyState } }
+                .overlay(alignment: .bottomTrailing) { latestButton }
+                .modifier(EdgeBar(edge: .top) { warning })
+                .modifier(EdgeBar(edge: .bottom) {
+                    Group { if conversation.selection == nil { bottomBar } else { forwardButton } }.padding(.bottom, Self.gap(aboveEdge: screen.safeAreaInsets.bottom))
+                })
         }
         .task {
-            for await names in inbox.typing(in: conversation.chat.id) { withAnimation { typing = names } }
+            for await names in inbox.typing(in: chat.id) { withAnimation { typing = names } }
         }
         .task { await conversation.start() }
         // Runs again for each new message, so an open chat stays read.
@@ -193,6 +211,10 @@ private struct ConversationView: View {
             if phase == .background { Task { await conversation.saveDraft() } }
         }
         .onChange(of: conversation.mode) { _, mode in if mode != .new { isWriting = true } }
+        .sensoryFeedback(.error, trigger: failedCount) { old, new in new > old }
+        .onChange(of: failedCount) { old, new in
+            if new > old { AccessibilityNotification.Announcement("Message failed to send").post() }
+        }
         .confirmationDialog("Delete this message?", isPresented: isPresent($messageToDelete), titleVisibility: .visible,
                             presenting: messageToDelete) { message in
             Button("Delete for everyone", role: .destructive) {
@@ -206,16 +228,150 @@ private struct ConversationView: View {
         } message: {
             Text(conversation.errorMessage ?? "")
         }
-        .fullScreenCover(item: $openedImage) { ImageViewer(media: $0) }
+        .alert(conversation.missingAccess == .camera ? "Camera access is off" : "Microphone access is off",
+               isPresented: isPresent($conversation.missingAccess)) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(conversation.missingAccess == .camera ? "Allow Pip to use the camera in Settings to take photos."
+                : "Allow Pip to use the microphone in Settings to record voice messages.")
+        }
+        .alert("Time to edit has passed", isPresented: $conversation.isEditTooLate) {
+            Button("Copy changes") {
+                UIPasteboard.general.string = conversation.draft
+                conversation.cancelMode()
+            }
+            Button("Cancel", role: .cancel) { conversation.cancelMode() }
+        } message: {
+            Text("Your original message hasn't changed.")
+        }
+        .fullScreenCover(item: $openedPhoto) { ImageViewer(photo: $0) }
         .quickLookPreview($openedFile)
-        .environment(player)
-        .onDisappear { player.stop() }
+        .onChange(of: conversation.selection == nil) { _, isOver in if !isOver { isWriting = false } }
+        .sheet(item: $forwarding) { forwarding in
+            ForwardSheet(forwarding: forwarding, inbox: inbox, source: chat) { conversation.selection = nil }
+                .environment(router)
+        }
+        .sheet(item: $reactionSheet) { sheet in
+            switch sheet {
+            case .pick(let message):
+                ReactionPicker { emoji in Task { await conversation.toggleReaction(emoji, on: message) } }
+            case .people(let message):
+                ReactionPeople(conversation: conversation, inbox: inbox, message: message)
+            }
+        }
+    }
+
+    /// The controls end 12 points above the keyboard or the edge of the screen. The room for the home indicator counts.
+    private static func gap(aboveEdge inset: CGFloat) -> CGFloat {
+        inset > 0 && inset < 60 ? max(0, 12 - inset) : 12
+    }
+
+    /// The voice message being played shows more controls, and circles take room while selecting.
+    private var resizedRows: [String: String] {
+        if conversation.selection != nil {
+            return Dictionary(conversation.messages.map { ($0.id, "selecting") }, uniquingKeysWith: { first, _ in first })
+        }
+        let (current, failed) = (player.currentId, player.failedId)
+        guard let id = current ?? failed,
+              let message = conversation.messages.last(where: { ($0.eventId ?? $0.id) == id }) else { return [:] }
+        return [message.id: failed != nil ? "failed" : player.isLoading ? "loading" : "playing"]
+    }
+
+    private var messages: some View {
+        // Measures the bars and the keyboard, which the list scrolls behind.
+        GeometryReader { area in
+            MessageTable(rows: conversation.rows, focusedRowId: focusedRowId, scrollToLatest: scrollToLatest,
+                         covered: area.safeAreaInsets, resized: resizedRows) { isVisible in
+                isLatestVisible = isVisible
+                if isVisible { Task { await conversation.loadNewer() } }
+            } onReachOldest: {
+                Task { await conversation.loadHistory() }
+            } canReply: { row in
+                conversation.selection == nil && row.message.map { conversation.canReply(to: $0) } ?? false
+            } onReply: { row in
+                if let message = row.message { reply(to: message) }
+            } rowView: { row in
+                MessageRow(row: row, conversation: conversation, messageToDelete: $messageToDelete, openedPhoto: $openedPhoto,
+                           openedFile: $openedFile, reactionSheet: $reactionSheet, onReply: reply, onForward: { message in
+                    forwarding = Forwarding(messages: [message], source: conversation, inbox: inbox)
+                }) { router.openApp(of: chat.network, contactId: chat.contactId) }
+                    .environment(player)
+                    // Table cells don't inherit the environment, and they are reused for other rows.
+                    .environment(\.mediaLoader, loader)
+                    .environment(\.openURL, OpenURLAction { openLink($0) })
+                    .id(row.id)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private func reply(to message: Message) {
+        conversation.reply(to: message)
+        // The mode may already be a reply, to another message.
+        isWriting = true
+    }
+
+    /// A person's name opens their details. Other links open as usual.
+    private func openLink(_ url: URL) -> OpenURLAction.Result {
+        guard url.scheme == Message.personScheme,
+              let id = url.absoluteString.dropFirst(Message.personScheme.count + 1).removingPercentEncoding else { return .systemAction }
+        if case .loaded(let people) = conversation.people, let person = people.first(where: { $0.id == id }) {
+            if person.isMe { router.showsSettings = true } else { router.open(.member(person, chatId: chat.id)) }
+        }
+        return .handled
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if !conversation.hasLoaded {
+            ProgressView()
+        } else if chat.isBridgeChat || !chat.isDirect {
+            ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right")
+        } else {
+            ContentUnavailableView("Say hello to \(chat.name.firstWord)", systemImage: "square.and.pencil",
+                                   description: Text("Messages will go to \(chat.name) on \(chat.network.title)."))
+        }
+    }
+
+    @ViewBuilder private var warning: some View {
+        if let problem {
+            Button { router.open(.network(chat.network)) } label: {
+                WarningCard(title: problem.title(chat.network), detail: problem.detail, opensMore: true)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+    }
+
+    private var bottomBar: some View {
+        VStack(spacing: 8) {
+            if !typing.isEmpty { typingStrip }
+            if conversation.isRequest { RequestPanel(conversation: conversation, inbox: inbox, onHide: onHide) }
+            if canWrite {
+                Composer(conversation: conversation, isOnline: isOnline, isPaused: problem?.kind == .signedOut,
+                         isWriting: $isWriting, onSend: showLatest)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var forwardButton: some View {
+        let count = conversation.selectedMessages.count
+        return Button { forwarding = Forwarding(messages: conversation.selectedMessages, source: conversation, inbox: inbox) } label: {
+            PrimaryLabel(title: count == 1 ? "Forward 1 message" : "Forward \(count) messages")
+        }
+        .primaryAction()
+        .disabled(count == 0)
+        .padding(.horizontal, 16)
     }
 
     private var typingStrip: some View {
         HStack(spacing: 10) {
-            Image(systemName: "ellipsis").font(.title3.bold()).symbolEffect(.variableColor.iterative)
-            Text(typingText(typing, isDirect: conversation.chat.isDirect))
+            Image(systemName: "ellipsis").font(.title3.bold()).symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
+            Text(typingText(typing, isDirect: chat.isDirect))
             Spacer(minLength: 0)
         }
         .font(.subheadline)
@@ -223,9 +379,6 @@ private struct ConversationView: View {
         .padding(.horizontal, 16)
         .frame(minHeight: 52)
         .background(Theme.incoming, in: .rect(cornerRadius: 20))
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .background(Theme.conversation)
         .accessibilityElement(children: .combine)
     }
 
@@ -235,179 +388,29 @@ private struct ConversationView: View {
     }
 
     @ViewBuilder private var latestButton: some View {
-        if isFocused {
+        if isFocused || !isLatestVisible {
             Button(action: showLatest) {
-                Label("Latest", systemImage: "chevron.down")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.action)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .background(.regularMaterial, in: .capsule)
-                    .overlay(Capsule().strokeBorder(Theme.rule))
+                if isFocused {
+                    Label("Latest", systemImage: "chevron.down")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.label)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .glass(in: Capsule(), isInteractive: true)
+                } else {
+                    Glyph(symbol: "chevron.down", size: 44)
+                }
             }
-            .padding(14)
-            .accessibilityLabel("Latest messages")
-        } else if !isLatestVisible {
-            Button(action: showLatest) {
-                Image(systemName: "chevron.down")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.label)
-                    .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: .circle)
-                    .overlay(Circle().strokeBorder(Theme.rule))
-            }
-            .padding(14)
+            .buttonStyle(.plain)
+            .padding(.trailing, 16)
+            .padding(.bottom, 8)
             .accessibilityLabel("Latest messages")
         }
-    }
-}
-
-private struct Composer: View {
-    @Bindable var conversation: Conversation
-    let isOnline: Bool
-    /// The network is signed out, so nothing would arrive.
-    let isPaused: Bool
-    @FocusState.Binding var isWriting: Bool
-    let onSend: () -> Void
-
-    @State private var recorder = VoiceRecorder()
-    @State private var isSendingRecording = false
-    @State private var picked: PickedAttachments?
-    @Environment(VoicePlayer.self) private var player
-    @Environment(\.scenePhase) private var scenePhase
-
-    private struct PickedAttachments: Identifiable {
-        let id = UUID()
-        let items: [Attachment]
-    }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            context
-            if !isOnline {
-                Text("You're offline. Your draft is saved.").font(.footnote).foregroundStyle(Theme.secondary)
-            } else if isPaused {
-                Text("\(conversation.draft.isEmpty ? "" : "Draft saved. ")Reconnect \(conversation.chat.network.title) to send.")
-                    .font(.footnote).foregroundStyle(Theme.secondary)
-            }
-            if recorder.state != .idle {
-                RecordingBar(recorder: recorder, canSend: isOnline && !isPaused && !isSendingRecording, onSend: sendRecording)
-            } else {
-                messageBox
-            }
-            if let remaining = conversation.remainingCharacters, remaining < 100 {
-                Text(remaining >= 0 ? "\(remaining) characters left" : "\(-remaining) characters too long for \(conversation.chat.network.title)")
-                    .font(.footnote)
-                    .foregroundStyle(remaining >= 0 ? Theme.secondary : Theme.destructive)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Theme.conversation)
-        .sheet(item: $picked) { picked in
-            AttachmentPreview(chat: conversation.chat, rules: conversation.rules, isOnline: isOnline && !isPaused, onSend: { items, caption in
-                Task { await conversation.send(items, caption: caption) }
-                onSend()
-            }, attachments: picked.items)
-        }
-        .sensoryFeedback(.impact(weight: .light), trigger: recorder.state)
-        .onChange(of: scenePhase) { _, phase in if phase == .background { recorder.stop() } }
-        .onDisappear { recorder.discard() }
-    }
-
-    private func record() {
-        player.stop()
-        isWriting = false
-        Task {
-            do { try await recorder.start(conversation.rules.voiceFormat) } catch { conversation.errorMessage = friendlyMessage(for: error) }
-        }
-    }
-
-    private func sendRecording() {
-        guard !isSendingRecording else { return }
-        isSendingRecording = true
-        Task {
-            do {
-                let recording = try recorder.finish()
-                if await conversation.send(recording) {
-                    recorder.discard()
-                    try? FileManager.default.removeItem(at: recording.url)
-                    onSend()
-                }
-            } catch {
-                conversation.errorMessage = friendlyMessage(for: error)
-            }
-            isSendingRecording = false
-        }
-    }
-
-    private var messageBox: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if !conversation.mode.isEdit {
-                AttachmentButton(rules: conversation.rules) { picked = PickedAttachments(items: $0) }
-                    onError: { conversation.errorMessage = friendlyMessage(for: $0) }
-            }
-            TextField("Message", text: $conversation.draft, axis: .vertical)
-                .lineLimit(1...6)
-                .focused($isWriting)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .frame(minHeight: 48)
-                .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.rule))
-                .accessibilityIdentifier("composer")
-            if !conversation.draft.isEmpty || conversation.mode.isEdit {
-                Button {
-                    Task {
-                        await conversation.send()
-                        onSend()
-                    }
-                } label: {
-                    Image(systemName: conversation.mode.isEdit ? "checkmark" : "arrow.up")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Theme.onAction)
-                        .frame(width: 48, height: 48)
-                        .background(Theme.action, in: .circle)
-                }
-                .disabled(!conversation.canSend || !isOnline || isPaused)
-                .opacity(conversation.canSend && isOnline && !isPaused ? 1 : 0.4)
-                .accessibilityLabel(conversation.mode.isEdit ? "Save" : "Send")
-            } else if conversation.rules.canSend(ChatRules.voice) {
-                Button(action: record) {
-                    Image(systemName: "mic").font(.title3).foregroundStyle(Theme.label)
-                        .frame(width: 48, height: 48)
-                        .overlay(Circle().strokeBorder(Theme.rule))
-                        .contentShape(.circle)
-                }
-                .accessibilityLabel("Record voice message")
-            }
-        }
-    }
-
-    @ViewBuilder private var context: some View {
-        switch conversation.mode {
-        case .new: EmptyView()
-        case .reply(let message): contextBar(title: message.isOwn ? "You" : message.senderName, text: message.plainText)
-        case .edit(let message): contextBar(title: "Edit message", text: message.plainText)
-        }
-    }
-
-    private func contextBar(title: String, text: String) -> some View {
-        HStack(spacing: 10) {
-            QuoteView(author: title, excerpt: text, accent: Theme.action, text: Theme.label)
-            Spacer(minLength: 0)
-            Button("Cancel", systemImage: "xmark") { conversation.cancelMode() }
-                .labelStyle(.iconOnly)
-                .foregroundStyle(Theme.label)
-                .frame(width: 44, height: 44)
-        }
-        .padding(.leading, 14)
-        .padding(.vertical, 6)
-        .background(Theme.incoming, in: .rect(cornerRadius: 18))
     }
 }
 
 /// Drives a dialog from an optional value: closing the dialog clears it.
-private func isPresent<Value>(_ value: Binding<Value?>) -> Binding<Bool> {
+func isPresent<Value>(_ value: Binding<Value?>) -> Binding<Bool> {
     Binding { value.wrappedValue != nil } set: { if !$0 { value.wrappedValue = nil } }
 }
 
@@ -416,47 +419,16 @@ struct QuoteView: View {
     let excerpt: String
     let accent: Color
     let text: Color
+    var lineLimit = 2
 
     var body: some View {
         HStack(spacing: 9) {
             Capsule().fill(accent).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
                 Text(author).font(.footnote.weight(.semibold)).foregroundStyle(accent)
-                Text(excerpt).font(.footnote).foregroundStyle(text).lineLimit(2)
+                Text(excerpt).font(.footnote).foregroundStyle(text).lineLimit(lineLimit)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-extension Media: Identifiable {
-    var id: String { url }
-}
-
-private struct ImageViewer: View {
-    let media: Media
-    @Environment(\.dismiss) private var dismiss
-    @State private var zoom = 1.0
-    @GestureState private var pinch = 1.0
-
-    var body: some View {
-        RemoteImage(media: media, size: nil, contentMode: .fit) { ProgressView().tint(.white) }
-            .scaleEffect(zoom * pinch)
-            .gesture(MagnifyGesture()
-                .updating($pinch) { value, state, _ in state = value.magnification }
-                .onEnded { zoom = min(max(zoom * $0.magnification, 1), 5) })
-            .onTapGesture(count: 2) { withAnimation { zoom = zoom > 1 ? 1 : 2.5 } }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black)
-            .overlay(alignment: .topLeading) {
-                Button("Close", systemImage: "xmark") { dismiss() }
-                    .labelStyle(.iconOnly)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial, in: .circle)
-                    .padding(16)
-            }
-            .environment(\.colorScheme, .dark)
     }
 }

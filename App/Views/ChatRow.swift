@@ -37,13 +37,16 @@ struct ChatRow: View {
             muteButton.tint(.gray)
         }
         .contextMenu {
-            readButton
-            Button(chat.isFavourite ? "Remove from favourites" : "Favourite",
-                   systemImage: chat.isFavourite ? "star.slash" : "star") {
-                Task { await inbox.setFavourite(chat, !chat.isFavourite) }
+            Group {
+                readButton
+                Button(chat.isFavourite ? "Remove from favourites" : "Favourite",
+                       systemImage: chat.isFavourite ? "star.slash" : "star") {
+                    Task { await inbox.setFavourite(chat, !chat.isFavourite) }
+                }
+                muteButton
+                archiveButton
             }
-            muteButton
-            archiveButton
+            .tint(Theme.label)
         }
     }
 
@@ -146,11 +149,18 @@ struct ChatRow: View {
             } else if !typing.isEmpty {
                 Text(typingText(typing, isDirect: chat.isDirect)).foregroundStyle(Theme.action)
             } else {
-                Text(chat.preview)
+                latestMessage
             }
         }
         .font(.subheadline)
         .foregroundStyle(needsAttention ? Theme.label : Theme.secondary)
+    }
+
+    private var latestMessage: Text {
+        let mention = chat.mentionsMe && chat.isUnread ? Text("@ You").foregroundStyle(Theme.action) + Text(" · ") : Text("")
+        let author = chat.previewAuthor.map { Text("\($0): ") } ?? Text("")
+        let symbol = chat.previewSymbol.map { Text(Image(systemName: $0)) + Text(" ") } ?? Text("")
+        return mention + author + symbol + Text(chat.previewText)
     }
 
     @ViewBuilder private var time: some View {
@@ -179,6 +189,7 @@ struct ChatRow: View {
     private var spokenDescription: String {
         var parts = [chat.name, chat.network.title]
         if chat.unreadCount > 0 { parts.append("\(chat.unreadCount) unread") } else if chat.isMarkedUnread { parts.append("Marked as unread") }
+        if chat.mentionsMe, chat.isUnread { parts.append("Mentions you") }
         if chat.isMuted { parts.append("Muted") }
         if chat.isFavourite { parts.append("Favourite") }
         parts.append(chat.draft.map { "Draft: \($0)" } ?? chat.preview)

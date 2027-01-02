@@ -1,0 +1,140 @@
+/* Static optical references. SwiftUI owns compositing, masks and motion on device. */
+.final {
+  --surface:linear-gradient(157deg,#ffffffed,#fafafcbf 46%,#fdfdfee0);
+  --lift:0 6px 27px #1a203516,0 1px 5px #0f172a09;
+  --rim:inset 0 1px 1px #fff,inset 0 -1px 1px #cbd0d542,inset 1px 0 1px #ffffffd9;
+  --frost:blur(19px) saturate(1.38);
+  --pressed:linear-gradient(175deg,#ffffff30 0%,transparent 25%,#092e5709 80%,#ffffff18),var(--accent);
+  --menu:#f8f8fbdc;
+  --hint:#555860;
+}
+.final:is(.dark,.view-media) {
+  --surface:linear-gradient(154deg,#49494de8,#29292ec9 52%,#333339e8);
+  --lift:0 4px 19px #0005,0 0 0 .5px #ffffff19;
+  --rim:inset 0 1px 1px #ffffff40,inset 0 -1px 1px #ffffff14;
+  --hint:#d1d1d6;
+  --menu:#26262be8;
+}
+/* Hovering regular controls and distinct primary action. Never glaze list content. */
+.final :is(header .glass,footer .glass,.jump,.networkMenu,.shelf>.glass,.band>.glass,.nav>.btn:not(:empty)) {
+  background:var(--surface);
+  box-shadow:var(--rim),var(--lift);
+  backdrop-filter:var(--frost);
+}
+.final .nav>.btn:not(:empty) {padding:0 13px;border-radius:26px;min-width:44px;color:var(--ink);font-weight:550}
+.final .nav>.btn:first-child {margin-right:-12px}
+.final .nav>.btn:last-child {margin-left:-14px}
+.final .nav>.btn:empty {display:none}
+.final :is(footer,.band) .glass.compose,.final .nav>.btn.confirm,.final .shelf>.button:not(.plain) {
+  color:var(--on);background:var(--pressed);
+  box-shadow:inset 0 1px 1px #ffffff73,inset 0 -1px 2px #092d6933,0 4px 16px #163b7126;
+}
+.final .nav>.btn.confirm {font-weight:630}
+.final .nav>.btn.confirm svg {width:23px}
+.final .profile {padding:4px}
+.final header:not(.nav) .glass:has(+.profile) {margin-right:2px}
+.final .identity .picture {width:36px;height:36px}
+.final .identity {line-height:20px}
+.final.plainList footer,.final.chat footer,.final.view-media footer {background:none}
+.final.plainList footer {padding-inline:22px;gap:12px}
+.final .glass.search,.final .glass.field:not(.draft) {color:var(--hint)}
+.final .glass.search.active {color:var(--ink)}
+.final.chat footer {gap:8px}
+.final.chat footer .field {border-radius:24px;padding-inline:17px}
+.final .glass.mic {color:var(--ink)}
+.final .jump {min-height:44px;color:var(--ink)}
+.final .lookup:not(.shelf>*) {background:var(--card);box-shadow:none;backdrop-filter:none}
+.final.plainList .lookup:not(.shelf>*),.final .spec .lookup {background:var(--soft)}
+.final .scope span {background:var(--soft)}
+.final .scope span:first-child,.final.view-filtered .scope .selected {background:var(--ink);color:var(--paper)}
+.final.view-filtered .scope span:first-child {background:var(--soft);color:var(--ink)}
+.final.view-favourites header>.glass:first-of-type {color:var(--accent)}
+.final .networkMenu {background:var(--soft);box-shadow:none;backdrop-filter:none}
+.final .button:not(.plain) {font-size:17px}
+.final .toggle:not(.on) {background:#d6d6db}
+.final.dark .toggle:not(.on) {background:#535359}
+.final .toggle {box-shadow:inset 0 1px 2px #0001}
+.final .toggle:before {box-shadow:0 1px 4px #0002,inset 0 1px 1px #fff}
+.final .behind {filter:none;position:relative}
+.final .overlay {background:#0d0e1a30}
+.final .overlay:has(.nets),.final .overlay.talkMenu {background:#0d0e1a10}
+.final .overlay :is(.pop,.dialog,.reactbar) {
+  border-radius:30px;box-shadow:var(--rim),0 10px 38px #0910282b;
+  backdrop-filter:blur(24px) saturate(1.25);background:var(--menu);
+}
+.final .overlay .pop .line {border-top:0;min-height:46px;padding-inline:19px}
+.final .overlay .pop .break {border-top:1px solid #67677142}
+.final .overlay .pop .line>svg {order:-1}
+.final .overlay .pop .line span {display:none}
+.final .overlay .pop {padding-block:5px}
+.final .overlay .reactbar {display:flex;justify-content:space-between;width:302px;gap:0;line-height:27px;padding:14px 18px}
+.final .overlay.messagePop {gap:9px;padding-top:263px}
+.final .messagePop>.bubble {order:-1}
+.final .overlay.messagePop .reactbar {margin-bottom:-9px;border-radius:29px 29px 0 0}
+.final .messagePop>.pop {width:302px;margin:0;border-radius:0 0 29px 29px;border-top:.5px solid #80808840;box-shadow:0 15px 34px #09102820}
+.final.flow .overlay .sheet {
+  width:calc(100% - 16px);border-radius:38px;margin-bottom:8px;padding:17px 0 26px;
+  background:linear-gradient(152deg,#f6f6facf,#f4f4f9ea);backdrop-filter:blur(28px) saturate(1.3);
+  box-shadow:var(--rim),0 0 32px #0001;
+}
+.final.flow .sheet .nav .glass {background:#ffffffa8;box-shadow:none;backdrop-filter:none}
+.final.flow .sheet:before {background:#8c8d9770}
+.final.flow .sheet .lookup {background:var(--card)}
+.final.view-recording .field {color:var(--bad)}
+.final.view-recording .field>i {display:none}
+.final.view-recording .stop {color:var(--bad)}
+.final.view-recording .stop i {display:block;width:17px;height:17px;border-radius:4px;background:currentColor}
+.final .shelf>.band:has(.compose),.final .shelf>.band:has(.glass) {padding-inline:0}
+.final .shelf>.band:not(:has(.glass)) {background:var(--surface);box-shadow:var(--rim),var(--lift);border-radius:25px;backdrop-filter:var(--frost)}
+.final .shelf>.band+footer,.final .shelf>.band+.lookup {margin-top:8px}
+.final .shelf>.band+.lookup {margin-inline:0;margin-bottom:0}
+.final .shelf>.band+.band {margin-top:8px}
+.final .shelf>.band>.btn {padding-inline:3px}
+.final .shelf>.band:has(.compose)>.btn {padding:0 12px;border-radius:24px;background:var(--surface);box-shadow:var(--rim),var(--lift)}
+.final .shelf>.band:has(.compose)>.bad {min-height:44px;display:grid;align-content:center;padding:0 12px}
+.final .shelf .panel:has(.quote),.final aside {background:var(--soft);border-radius:20px}
+.final .shelf>.panel.inlineP {background:var(--soft)}
+.final .shelf>.panel .band {box-shadow:none}
+.final .shelf>.band+.band,.final .shelf>.band {font-size:16px}
+.final.chat footer .contextField {
+  display:block;height:auto;min-width:0;padding:12px 16px 13px;
+}
+.final .fieldContext {display:flex;align-items:center;gap:6px;border-bottom:.5px solid var(--line);margin:0 0 11px;padding:0 0 9px}
+.fieldContext .quote {flex:1;min-width:0;padding-left:9px;margin:0;font-size:14px;line-height:19px;color:var(--ink)}
+.fieldContext .quote b {margin-bottom:1px}
+.fieldContext .quote,.fieldContext .quote b {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.final .fieldContext>svg {margin-right:1px;color:var(--hint)}
+.final .viewfinder {position:absolute;inset:0;pointer-events:none}
+.final.flow .nav>.confirm:has(svg) {padding:0;width:44px}
+.final.flow .nav>.confirm:not(:has(svg)) {font-size:15px;padding-inline:11px}
+.final.flow .glass.field:has(.wave) {display:flex;align-items:center;gap:10px;font-variant-numeric:tabular-nums}
+.final.flow .glass.stop i {background:var(--bad);height:16px;width:16px;border-radius:4px}
+.final .glass.field:has(.wave) {font-variant-numeric:tabular-nums}
+.final.view-recording .glass.field:not(.draft){color:var(--bad)}
+.final.view-recording .wave{max-width:112px}
+.final .nav .btn.confirm {background:var(--pressed);color:var(--on)}
+.final .glass:is(.field,.search) {min-width:0}
+.final .field .fieldContext .quote {margin:0}
+/* A scrolling list continues under the system search group. */
+.final.plainList footer:before {
+  content:'';position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(transparent,color-mix(in srgb,var(--paper) 78%,transparent) 46%,var(--paper));
+  backdrop-filter:blur(13px);mask-image:linear-gradient(transparent,black 46%);
+}
+.final .overlay.attachMenu {align-items:flex-start;justify-content:end;padding:0 16px 94px;background:#0d0e1a14}
+.final .attachMenu>.pop {width:249px}
+.final .behind:has(+.messagePop) {filter:blur(3px)}
+.final.view-message-actions .behind .timeline .mine:nth-of-type(6),
+.final.view-chat-actions .behind section:first-of-type .row:first-child {visibility:hidden}
+.final .overlay.messagePop {padding-top:329px}
+.final.actions-more .overlay.messagePop {padding:312px 17px 0;align-items:flex-start}
+.final.actions-more .overlay.messagePop>.bubble {margin-left:40px}
+.final .overlay.messagePop .reactbar {margin:0 0 -9px}
+.final .overlay.actions section {background:var(--card)}
+.final .overlay .pop,.final .overlay .dialog {backdrop-filter:blur(28px) saturate(1.48)}
+.final .playback {display:flex;align-items:center;justify-content:space-between;font-size:15px;gap:12px}
+.final .playback svg{color:var(--accent)}
+.final.flow.chat .glass.field:has(.playback) {display:block}
+.final .shelf>.band:has(.compose) .compose {height:48px;width:48px}
+.final .shelf>.band:has(.compose)>.btn.bad {color:var(--bad)}
+.final.kb-recording .status i:after {content:'';position:absolute;top:15px;right:13px;width:6px;height:6px;background:#ff9f0a;border-radius:50%}

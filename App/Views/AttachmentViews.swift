@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -28,17 +29,16 @@ struct AttachmentButton: View {
             Menu {
                 if photoFilter != nil { Button("Photos and videos", systemImage: "photo.on.rectangle") { showsPhotos = true } }
                 if rules.canSend("m.image"), UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button("Camera", systemImage: "camera") { showsCamera = true }
+                    Button("Camera", systemImage: "camera") { openCamera() }
                 }
                 if rules.canSend("m.file") { Button("Files", systemImage: "folder") { showsFiles = true } }
             } label: {
-                ZStack {
-                    Circle().strokeBorder(Theme.rule)
-                    if isPreparing { ProgressView() } else { Image(systemName: "plus").font(.title3).foregroundStyle(Theme.label) }
-                }
-                .frame(width: 48, height: 48)
-                .contentShape(.circle)
+                Glyph(symbol: "plus", isBusy: isPreparing)
             }
+            .buttonStyle(.plain)
+            // Photos first, even though the menu opens upwards.
+            .menuOrder(.fixed)
+            .tint(Theme.label)
             .disabled(isPreparing)
             .accessibilityLabel("Add photos or files")
             .photosPicker(isPresented: $showsPhotos, selection: $photos, maxSelectionCount: 10, matching: photoFilter)
@@ -57,6 +57,12 @@ struct AttachmentButton: View {
             .fullScreenCover(isPresented: $showsCamera) {
                 CameraView { data in prepare { [try Attachment.image(data)] } }.ignoresSafeArea()
             }
+        }
+    }
+
+    private func openCamera() {
+        Task {
+            if await AVCaptureDevice.requestAccess(for: .video) { showsCamera = true } else { onError(AccessError.camera) }
         }
     }
 

@@ -12,6 +12,8 @@ final class AppModel {
     }
 
     private(set) var phase: Phase = .launching
+    /// Keeps playing while you move through the app.
+    let player = VoicePlayer()
     @ObservationIgnored private var hasStarted = false
 
     func start() async {
@@ -57,6 +59,7 @@ final class AppModel {
     }
 
     func signOut() async {
+        player.stop()
         if case .signedIn(let account, let inbox) = phase {
             phase = .launching
             await inbox.close()
@@ -64,6 +67,16 @@ final class AppModel {
         }
         SessionStore.clear()
         phase = .signedOut
+    }
+
+    /// Deletes downloaded pictures and files, then opens the inbox again. Messages and drafts stay.
+    func clearMedia() async {
+        guard case .signedIn(let account, let inbox) = phase else { return }
+        player.stop()
+        phase = .launching
+        await inbox.close()
+        account.deleteMedia()
+        do { try await open(MatrixAccount.restore(account.stored)) } catch { phase = .failed(friendlyMessage(for: error)) }
     }
 
     func scenePhaseChanged(isActive: Bool, isBackground: Bool) {

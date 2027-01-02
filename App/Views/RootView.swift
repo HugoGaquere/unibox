@@ -18,7 +18,7 @@ struct RootView: View {
                 Text(message)
             } actions: {
                 Button("Try again") { Task { await model.restore() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAction)
                 Button("Sign out", role: .destructive) { Task { await model.signOut() } }
             }
         }

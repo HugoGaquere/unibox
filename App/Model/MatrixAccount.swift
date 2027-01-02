@@ -38,7 +38,33 @@ struct MatrixAccount {
         Self.deleteStore(stored.storeId)
     }
 
+    // MARK: - Storage
+
+    struct Storage: Equatable {
+        /// Pictures and files that can be downloaded again.
+        var media: Int
+        var messages: Int
+        var total: Int { media + messages }
+    }
+
+    func storage() async -> Storage? {
+        guard let sizes = try? await client.getStoreSizes() else { return nil }
+        let messages = [sizes.cryptoStore, sizes.stateStore, sizes.eventCacheStore, sizes.searchIndex].compactMap { $0 }.reduce(0, +)
+        return Storage(media: Int(sizes.mediaStore ?? 0) + MediaLoader.downloadsSize(), messages: Int(messages))
+    }
+
+    /// The SDK can't empty its media while it is in use, so restore the account afterwards.
+    func deleteMedia() {
+        MediaLoader.clearDownloads()
+        let cache = Self.folders(stored.storeId).cache
+        let files = (try? FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("matrix-sdk-media.sqlite3") { try? FileManager.default.removeItem(at: file) }
+    }
+
     // MARK: - Local database
+
+    /// Deleted with the rest of the account's data on sign-out.
+    var bridgeCache: URL { Self.folders(stored.storeId).data.appending(path: "bridges.json") }
 
     private static func builder(storeId: String, storeKey: String) throws -> ClientBuilder {
         let folders = folders(storeId)

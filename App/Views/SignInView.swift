@@ -17,21 +17,21 @@ struct SignInView: View {
         Form {
             Section {
                 LabeledContent("Server") {
-                    TextField("Server", text: $server, prompt: Text("matrix.example.org"))
+                    TextField("Server", text: $server, prompt: Text("matrix.example.org").foregroundStyle(Theme.secondary))
                         .keyboardType(.URL)
                         .focused($focus, equals: .server)
                         .submitLabel(.next)
                         .onSubmit { focus = .username }
                 }
                 LabeledContent("Username") {
-                    TextField("Username", text: $username, prompt: Text("Required"))
+                    TextField("Username", text: $username, prompt: Text("Required").foregroundStyle(Theme.secondary))
                         .textContentType(.username)
                         .focused($focus, equals: .username)
                         .submitLabel(.next)
                         .onSubmit { focus = .password }
                 }
                 LabeledContent("Password") {
-                    SecureField("Password", text: $password, prompt: Text("Required"))
+                    SecureField("Password", text: $password, prompt: Text("Required").foregroundStyle(Theme.secondary))
                         .textContentType(.password)
                         .focused($focus, equals: .password)
                         .submitLabel(.go)
@@ -54,23 +54,17 @@ struct SignInView: View {
 
             Section {
                 Button(action: signIn) {
-                    Group {
-                        if isSigningIn { ProgressView().tint(Theme.onAction) } else { Text("Sign in").bold() }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .foregroundStyle(Theme.onAction)
-                    .background(Theme.action, in: .capsule)
+                    PrimaryLabel(title: "Sign in", isBusy: isSigningIn)
                 }
-                .buttonStyle(.plain)
+                .primaryAction()
                 .disabled(!isComplete || isSigningIn)
-                .opacity(isComplete ? 1 : 0.4)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
             } footer: {
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(Theme.destructive)
                 } else {
-                    Text("Your password goes to your Matrix server. Pip doesn't save it.")
+                    Text("Your password goes to your Matrix server. Pip doesn't save it.").foregroundStyle(Theme.secondary)
                 }
             }
         }

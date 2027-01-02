@@ -42,7 +42,7 @@ final class UnitTests: XCTestCase {
     // MARK: - Inbox
 
     private func chat(_ id: String, _ network: Network = .whatsapp, unread: Int = 0) -> Chat {
-        Chat(id: id, name: id, network: network, preview: "", date: nil, unreadCount: unread)
+        Chat(id: id, name: id, network: network, previewText: "", date: nil, unreadCount: unread)
     }
 
     func testInboxShowsEachChatOnceWithUnreadFirst() {
@@ -97,6 +97,42 @@ final class UnitTests: XCTestCase {
         rules.isBridged = false
         XCTAssertTrue(rules.canSend("m.image") && rules.canCaption("m.image"))
         XCTAssertNil(problem("m.image", "image/gif", 1000))
+    }
+
+    // MARK: - Quick reactions
+
+    func testQuickReactions() {
+        var reactions = QuickReactions.standard
+        XCTAssertEqual(QuickReactions(rawValue: reactions.rawValue), reactions)
+        reactions.replace(at: 1, with: "🎉")
+        XCTAssertEqual(reactions.favourites, ["❤️", "🎉", "😂", "😮", "😢"])
+        // An emoji never appears twice.
+        reactions.replace(at: 0, with: "😢")
+        XCTAssertEqual(reactions.favourites, ["😢", "🎉", "😂", "😮", "❤️"])
+        reactions.move("❤️", to: 1)
+        XCTAssertEqual(reactions.favourites, ["😢", "❤️", "🎉", "😂", "😮"])
+        XCTAssertNil(QuickReactions(rawValue: "a b c d e f"))
+        XCTAssertNil(QuickReactions(rawValue: ""))
+    }
+
+    func testEmojiAreRecognised() {
+        for emoji in ["❤️", "👍🏽", "✌️", "✌🏽", "👨‍👩‍👧", "🏳️‍🌈", "🇫🇷", "1️⃣"] { XCTAssertTrue(emoji.isOneEmoji, emoji) }
+        for text in ["", "a", "1", "#", "👍👍", "ok 👍"] { XCTAssertFalse(text.isOneEmoji, text) }
+    }
+
+    @MainActor
+    func testPlaybackSpeedIsRemembered() throws {
+        let name = "test-\(UUID().uuidString)"
+        let settings = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { settings.removePersistentDomain(forName: name) }
+        let player = VoicePlayer(settings: settings)
+        XCTAssertEqual(player.speed, 1)
+        player.nextSpeed()
+        XCTAssertEqual(player.speed, 1.5)
+        XCTAssertEqual(VoicePlayer(settings: settings).speed, 1.5)
+        player.nextSpeed()
+        player.nextSpeed()
+        XCTAssertEqual(player.speed, 1)
     }
 
     // MARK: - Voice messages and attachments
@@ -172,6 +208,119 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(changes.pos, "1/s2")
         XCTAssertEqual(changes.rooms?["!a:x"]?.requiredState?.first?.features?.reply, 2)
         XCTAssertEqual(changes.rooms?["!b:x"]?.requiredState?.compactMap(\.features).count, 0)
+    }
+
+    func testMessageRequestsAreRecognised() throws {
+        let json = #"""
+            {"pos": "1", "rooms": {"!a:x": {"required_state": [
+              {"type": "m.bridge", "state_key": "x/instagram", "content": {"channel": {"id": "1", "com.beeper.message_request": true}}},
+              {"type": "m.bridge", "state_key": "x/instagram", "content": {"channel": {"id": "1"}}}]}}}
+            """#
+        let changes = try JSONDecoder().decode(BridgeInfo.Changes.self, from: Data(json.utf8))
+        XCTAssertEqual(changes.rooms?["!a:x"]?.requiredState?.map(\.isRequest), [true, false])
+    }
+
+    // MARK: - Finding people
+
+    /// The texts come from running mautrix's own formatting code.
+    func testRepliesFromBridgeBots() {
+        let june = #"<code>17841400000000001</code> / <a href="https://matrix.to/#/@instagram_1:example.org">June_Park &amp; co [x]</a>"#
+        let search = BotReply(text: "Search results:\n\n* `17841400000000001` / June_Park & co [x]", html: """
+            <p>Search results:</p>
+            <ul>
+            <li>\(june) - DM portal: <a href="https://matrix.to/#/%21abcDEF_-12:example.org">June Park</a></li>
+            <li><code>lid-123</code> / <a href="https://matrix.to/#/@whatsapp_lid-123:example.org">June &lt;3 Palmer (WA)</a></li>
+            </ul>
+            """)
+        XCTAssertEqual(search, .people([
+            FoundPerson(id: "@instagram_1:example.org", name: "June_Park & co [x]", chatId: "!abcDEF_-12:example.org"),
+            FoundPerson(id: "@whatsapp_lid-123:example.org", name: "June <3 Palmer (WA)"),
+        ]))
+        XCTAssertEqual(BotReply(text: "Search results:", html: nil), .people([]))
+        XCTAssertEqual(BotReply(text: "Found `17841400000000001` / June", html: "Found \(june)"),
+                       .people([FoundPerson(id: "@instagram_1:example.org", name: "June_Park & co [x]")]))
+        let room = #"<a href="https://matrix.to/#/%2131hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM">June</a>"#
+        for text in ["Created chat with `1` / June: June", "You already have a direct chat with `1` / June at June"] {
+            XCTAssertEqual(BotReply(text: text, html: "… \(june) … \(room)"), .chat(id: "!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM"))
+        }
+        XCTAssertEqual(BotReply(text: "Failed to resolve identifier: the server said +1202 is not on WhatsApp", html: nil), .people([]))
+        XCTAssertEqual(BotReply(text: "Failed to search for users: timeout", html: nil), .failed("Failed to search for users: timeout"))
+        XCTAssertEqual(BotReply(text: "You're not logged in", html: nil), .signedOut)
+        XCTAssertNil(BotReply(text: "State update for demo: `CONNECTED`", html: nil))
+    }
+
+    func testPhoneNumbers() {
+        XCTAssertEqual(PersonSearch.phoneNumber("+1 (202) 555-0143"), "+12025550143")
+        XCTAssertEqual(PersonSearch.phoneNumber("0041 22 555 01 43"), "+41225550143")
+        XCTAssertNil(PersonSearch.phoneNumber("202 555 0143"))
+        XCTAssertNil(PersonSearch.phoneNumber("+1 202 call me"))
+        XCTAssertEqual(Network.phoneNumber(of: "@whatsapp_12025550143:x"), "+12025550143")
+        XCTAssertNil(Network.phoneNumber(of: "@whatsapp_lid-123456789:x"))
+        XCTAssertNil(Network.phoneNumber(of: "@instagram_12025550143:x"))
+        XCTAssertEqual(Network.whatsapp.appURL(contactId: "@whatsapp_12025550143:x")?.absoluteString, "whatsapp://send?phone=12025550143")
+        XCTAssertEqual(Network.whatsapp.appURL(contactId: "@whatsapp_lid-1:x")?.absoluteString, "whatsapp://")
+        XCTAssertNil(Network.matrix.appURL())
+    }
+
+    // MARK: - Mentions
+
+    func testMentionsBecomeLinks() {
+        let ann = Mention(userId: "@1:x", name: "Ann"), anna = Mention(userId: "@2:x", name: "Anna Bo")
+        let text = "@Anna Bo & @Ann: <ok> @Annette\n@Ann"
+        XCTAssertEqual(Mention.ranges(of: [ann, anna], in: text).map(\.mention), [anna, ann, ann])
+        let html = Mention.html(text, mentions: [ann, anna])
+        XCTAssertEqual(html, #"<a href="https://matrix.to/#/@2:x">Anna Bo</a> &amp; <a href="https://matrix.to/#/@1:x">Ann</a>: "#
+            + #"&lt;ok&gt; @Annette<br><a href="https://matrix.to/#/@1:x">Ann</a>"#)
+        XCTAssertEqual(MatrixLink.all(in: html).map(\.id), ["@2:x", "@1:x", "@1:x"])
+
+        let links = Message.linked("Hi @Ann, see example.org", mentions: [ann]).runs.compactMap(\.link?.absoluteString)
+        XCTAssertEqual(links, ["pip-person:%401%3Ax", "http://example.org"])
+    }
+
+    func testNoticesThatNeedTheNativeApp() {
+        for text in ["Unsupported message. Use the Instagram app to view.", "Unknown message type, please view it on the WhatsApp app",
+                     "You sent a view once message from another device.", "Decrypting message failed, waiting for sender to re-send..."] {
+            XCTAssertTrue(Message.needsNativeApp(text), text)
+        }
+        XCTAssertFalse(Message.needsNativeApp("Nina named the group Sunday Club"))
+    }
+
+    func testPreviewsNameTheAuthor() {
+        var chat = Chat(id: "a", name: "a", network: .messenger, previewText: "Photo", unreadCount: 0)
+        XCTAssertEqual(chat.preview, "Photo")
+        chat.previewAuthor = "Nina"
+        XCTAssertEqual(chat.preview, "Nina: Photo")
+    }
+
+    func testUnsupportedMessagesGetAShortTitle() {
+        XCTAssertEqual(Message.unsupportedTitle("Unsupported message. Use the Instagram app to view."), "Unsupported message")
+        XCTAssertEqual(Message.unsupportedTitle("Missed call"), "Missed call")
+        XCTAssertEqual(Message.unsupportedTitle("See https://example.org/a.b for help"), "See https://example.org/a.b for help")
+    }
+
+    func testSharedMediaIsGroupedByPeriod() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        func day(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)))
+        }
+        let now = try day(2026, 6, 24)
+        XCTAssertEqual(MediaGroup.title(for: try day(2026, 6, 23), calendar: calendar, now: now), "This week")
+        XCTAssertEqual(MediaGroup.title(for: try day(2026, 6, 2), calendar: calendar, now: now), "This month")
+        XCTAssertEqual(MediaGroup.title(for: try day(2026, 3, 2), calendar: calendar, now: now), "March")
+        XCTAssertEqual(MediaGroup.title(for: try day(2025, 3, 2), calendar: calendar, now: now), "March 2025")
+    }
+
+    @MainActor
+    func testOpeningAScreenAgainGoesBackToIt() {
+        let router = Router()
+        router.open(.chat("a"))
+        router.open(.details(chatId: "a"))
+        router.open(.chat("b"))
+        router.open(.details(chatId: "a"))
+        XCTAssertEqual(router.path, [.chat("a"), .details(chatId: "a")])
+        router.close(.chat("a"))
+        XCTAssertEqual(router.path, [])
     }
 
     func testUnknownBridgesGetPlainTextAndMatrixGetsEverything() {

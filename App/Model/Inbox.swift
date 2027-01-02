@@ -1,6 +1,7 @@
 import Foundation
 import MatrixRustSDK
 import Observation
+import os
 
 /// The live chat list of a signed-in account, and the actions on its chats.
 @MainActor
@@ -11,6 +12,8 @@ final class Inbox {
     private(set) var chats: [Chat] = []
     private(set) var hasLoaded = false
     private(set) var connection: Connection = .connecting
+    /// Your own name and picture.
+    private(set) var me: Member?
 
     /// The chats where bridges report trouble, kept open to notice it.
     private var bridgeConversations: [Network: Conversation] = [:]
@@ -26,6 +29,14 @@ final class Inbox {
     @ObservationIgnored private let roomList: RoomList
     @ObservationIgnored private let notifications: NotificationSettings
     @ObservationIgnored private var controller: RoomListDynamicEntriesController?
+    /// False while the app is in the background, where syncing has to stop.
+    @ObservationIgnored private var wantsSync = false
+    @ObservationIgnored private var restart: Task<Void, Never>?
+    @ObservationIgnored private var runningSince = Date.distantPast
+    @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var isWatchingBridges = false
+    @ObservationIgnored private var hasNewChats = false
+    private static let log = Logger(subsystem: "io.github.hugogaquere.unibox", category: "sync")
     // Dropping a handle ends its subscription, so they are kept for as long as the inbox lives.
     @ObservationIgnored private var handles: [TaskHandle] = []
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
@@ -34,13 +45,21 @@ final class Inbox {
         self.account = account
         media = MediaLoader(client: account.client)
         search = MessageSearch(client: account.client, ownUserId: account.stored.userId)
-        bridges = BridgeInfo(homeserver: account.stored.homeserverUrl, accessToken: account.stored.accessToken)
+        bridges = BridgeInfo(homeserver: account.stored.homeserverUrl, accessToken: account.stored.accessToken, cache: account.bridgeCache)
         notifications = await account.client.getNotificationSettings()
         // Unread counts only cover the messages that were synced, so ask for more than the latest one.
         syncService = try await account.client.syncService().withOfflineMode().withRoomListTimelineLimit(limit: 20).finish()
         roomList = try await syncService.roomListService().allRooms()
         observeChats()
+        observeLoading()
         observeConnection()
+        tasks.append(Task { [weak self] in await self?.loadProfile() })
+    }
+
+    private func loadProfile() async {
+        let id = account.stored.userId
+        guard let profile = try? await account.client.getProfile(userId: id) else { return }
+        me = Member(id: id, name: profile.displayName ?? id, avatar: profile.avatarUrl.map(Media.init(avatarUrl:)), isMe: true)
     }
 
     /// Networks to filter by, in a fixed order.
@@ -51,14 +70,57 @@ final class Inbox {
 
     var invites: [Chat] { chats.filter(\.isInvite) }
 
+    /// Message requests, and those hidden in Pip. Hiding uses the same mark as archiving, so it follows the account.
+    var requests: [Chat] { chats.filter { bridges.requests.contains($0.id) && !$0.isArchived && !$0.isInvite } }
+    var hiddenRequests: [Chat] { chats.filter { bridges.requests.contains($0.id) && $0.isArchived } }
+
+    /// Every chat that belongs in the inbox lists: requests wait elsewhere until they are accepted.
+    var acceptedChats: [Chat] { chats.filter { !bridges.requests.contains($0.id) } }
+
     func chat(_ id: String) -> Chat? { chats.first { $0.id == id } }
 
     func bridgeChat(for network: Network) -> Chat? { chats.first { $0.isBridgeChat && $0.network == network } }
 
-    func resume() async { await syncService.start() }
-    func pause() async { await syncService.stop() }
+    // MARK: - Syncing
+
+    func resume() async {
+        wantsSync = true
+        await syncService.start()
+        // The app may have gone to the background in the meantime.
+        if !wantsSync { await syncService.stop() }
+    }
+
+    func pause() async {
+        wantsSync = false
+        restart?.cancel()
+        await syncService.stop()
+        if wantsSync { await syncService.start() }
+    }
+
+    /// The SDK waits out a lost connection by itself, but stays stopped after any other error.
+    private func syncStopped() {
+        guard wantsSync else { return }
+        // Short runs in a row mean trouble that won't go away at once.
+        failures = Date.now.timeIntervalSince(runningSince) > 30 ? 0 : failures + 1
+        later(min(30, pow(2, Double(failures)))) { inbox in
+            // Does nothing when it is already running again.
+            await inbox.syncService.start()
+        }
+    }
+
+    private func later(_ seconds: Double, _ action: @escaping (Inbox) async -> Void) {
+        restart?.cancel()
+        restart = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, !Task.isCancelled, self.wantsSync else { return }
+            Self.log.notice("Restarting the sync")
+            await action(self)
+        }
+    }
 
     func close() async {
+        wantsSync = false
+        restart?.cancel()
         await syncService.stop()
         handles.forEach { $0.cancel() }
         tasks.forEach { $0.cancel() }
@@ -84,13 +146,54 @@ final class Inbox {
     }
 
     private func watchBridges() async {
-        for network in Network.allCases where bridgeConversations[network] == nil {
-            guard let chat = bridgeChat(for: network), let room = try? roomList.room(roomId: chat.id),
-                  let conversation = try? await Conversation(chat: chat, room: room, bridges: bridges) else { continue }
-            bridgeConversations[network] = conversation
-            await conversation.loadHistory()
+        // A bridge's chat may arrive while the others are being opened, so look again afterwards.
+        hasNewChats = true
+        guard !isWatchingBridges else { return }
+        isWatchingBridges = true
+        defer { isWatchingBridges = false }
+        while hasNewChats {
+            hasNewChats = false
+            for network in Network.allCases where bridgeConversations[network] == nil {
+                guard let chat = bridgeChat(for: network), let room = try? roomList.room(roomId: chat.id),
+                      let conversation = try? await Conversation(chat: chat, room: room, bridges: bridges) else { continue }
+                bridgeConversations[network] = conversation
+                await conversation.loadHistory()
+            }
         }
     }
+
+    // MARK: - People
+
+    /// Sends a command to a network's bridge bot. Nil when there was no answer.
+    func ask(_ command: String, on network: Network) async -> BotReply? {
+        try? await bridgeConversations[network]?.ask(command)
+    }
+
+    /// Networks where a person can be looked up.
+    var searchableNetworks: [Network] { Network.allCases.filter { bridgeConversations[$0] != nil } }
+
+    /// Waits for a chat the bridge just created, and accepts it if it came as an invitation.
+    func waitForChat(_ id: String, seconds: Double = 15) async -> Bool {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while Date.now < deadline {
+            if let chat = chat(id) {
+                if !chat.isInvite { return true }
+                await accept(chat)
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return false
+    }
+
+    func people(in chatId: String) async throws -> [Member] { try await roomList.room(roomId: chatId).people() }
+
+    /// The picture of someone you may not have a chat with.
+    func picture(of userId: String) async -> Media? {
+        (try? await account.client.getProfile(userId: userId))?.avatarUrl.map(Media.init(avatarUrl:))
+    }
+
+    /// The one-to-one chat you already have with someone.
+    func directChat(with userId: String) -> Chat? { chats.first { $0.contactId == userId } }
 
     // MARK: - Typing
 
@@ -133,6 +236,17 @@ final class Inbox {
         return try await Conversation(chat: chat, room: room, bridges: bridges, focusedEventId: eventId)
     }
 
+    /// Only the messages of some kinds. Call `stop()` when done: unlike a chat, it has no draft or read state to save.
+    func openMessages(of types: [RoomMessageEventMessageType], in chat: Chat) async throws -> Conversation {
+        let room = try roomList.room(roomId: chat.id)
+        return try await Conversation(chat: chat, room: room, bridges: bridges, filter: .onlyMessage(types: types))
+    }
+
+    /// A chat to send copies to, without showing it.
+    func openTarget(_ chat: Chat) async throws -> Conversation {
+        try await Conversation(chat: chat, room: roomList.room(roomId: chat.id), bridges: bridges)
+    }
+
     func toggleRead(_ chat: Chat) async {
         await perform(chat) { room in
             if chat.isUnread {
@@ -144,17 +258,23 @@ final class Inbox {
         }
     }
 
-    func setFavourite(_ chat: Chat, _ value: Bool) async {
+    /// Returns false when the server didn't accept the change.
+    @discardableResult
+    func setFavourite(_ chat: Chat, _ value: Bool) async -> Bool {
         await perform(chat) { try await $0.setIsFavourite(isFavourite: value, tagOrder: nil) }
     }
 
-    func setArchived(_ chat: Chat, _ value: Bool) async {
+    /// Returns false when the server didn't accept the change.
+    @discardableResult
+    func setArchived(_ chat: Chat, _ value: Bool) async -> Bool {
         await perform(chat) { try await $0.setIsLowPriority(isLowPriority: value, tagOrder: nil) }
     }
 
-    func setMuted(_ chat: Chat, _ value: Bool) async {
+    /// Returns false when the server didn't accept the change.
+    @discardableResult
+    func setMuted(_ chat: Chat, _ value: Bool) async -> Bool {
         let settings = notifications
-        await perform(chat) { _ in
+        return await perform(chat) { _ in
             if value {
                 try await settings.setRoomNotificationMode(roomId: chat.id, mode: .mute)
             } else {
@@ -173,10 +293,18 @@ final class Inbox {
         if let index = chats.firstIndex(where: { $0.id == id }) { chats[index] = chat }
     }
 
-    private func perform(_ chat: Chat, _ action: (Room) async throws -> Void) async {
-        guard let room = try? roomList.room(roomId: chat.id) else { return }
-        try? await action(room)
+    @discardableResult
+    private func perform(_ chat: Chat, _ action: (Room) async throws -> Void) async -> Bool {
+        guard let room = try? roomList.room(roomId: chat.id) else { return false }
+        let succeeded: Bool
+        do {
+            try await action(room)
+            succeeded = true
+        } catch {
+            succeeded = false
+        }
         await refresh(chat.id)
+        return succeeded
     }
 
     // MARK: - Live updates
@@ -199,9 +327,29 @@ final class Inbox {
                 var chats = self.chats
                 changes.forEach { chats.apply($0) }
                 self.chats = chats
-                if !chats.isEmpty { self.hasLoaded = true }
+                if !chats.isEmpty, !self.hasLoaded {
+                    self.hasLoaded = true
+                    self.restart?.cancel()
+                }
                 self.describeNewChats()
-                await self.watchBridges()
+                // Separately, because it waits for the server and would hold up the list.
+                Task { await self.watchBridges() }
+            }
+        })
+    }
+
+    /// An account without any chats has nothing to wait for.
+    private func observeLoading() {
+        let (states, continuation) = AsyncStream.makeStream(of: RoomListLoadingState.self)
+        guard let loading = try? roomList.loadingState(listener: LoadingListener(continuation)) else { return }
+        handles.append(loading.stateStream)
+        continuation.yield(loading.state)
+        tasks.append(Task { [weak self] in
+            for await state in states {
+                if case .loaded(let count) = state {
+                    Self.log.notice("The server announced \(count.map(Int.init) ?? -1) chats")
+                    if count == 0 { self?.hasLoaded = true }
+                }
             }
         })
     }
@@ -218,17 +366,28 @@ final class Inbox {
         handles.append(syncService.state(listener: StateListener(continuation)))
         tasks.append(Task { [weak self] in
             for await state in states {
+                Self.log.notice("Sync is \(String(describing: state), privacy: .public)")
                 switch state {
                 case .running:
                     self?.connection = .online
+                    self?.runningSince = .now
+                    // Nothing at all after this long means that the first answer got lost.
+                    // Stopping is enough: `syncStopped` starts it again.
+                    if let self, !self.hasLoaded { self.later(40) { await $0.syncService.stop() } }
                     if let self, self.indexing == nil {
                         self.indexing = self.account.client.runSearchBackfill(strategy: .foreground)
                     }
                     if let bridges = self?.bridges { Task { await bridges.update() } }
+                    if let self, self.me == nil { Task { await self.loadProfile() } }
                     // A lost connection pauses sending; this lets waiting messages go out.
                     await self?.account.client.enableAllSendQueues(enable: true)
-                case .offline, .error: self?.connection = .offline
-                case .idle, .terminated: self?.connection = .connecting
+                case .offline: self?.connection = .offline
+                case .error:
+                    self?.connection = .offline
+                    self?.syncStopped()
+                case .idle, .terminated:
+                    self?.connection = .connecting
+                    self?.syncStopped()
                 }
             }
         })
@@ -253,9 +412,14 @@ private extension ListChange where Element == Chat {
     }
 
     static func chats(_ rooms: [Room], _ notifications: NotificationSettings) async -> [Chat] {
-        var chats: [Chat] = []
-        for room in rooms { chats.append(await Chat(room: room, notifications: notifications)) }
-        return chats
+        await withTaskGroup(of: (Int, Chat).self) { group in
+            for (index, room) in rooms.enumerated() {
+                group.addTask { (index, await Chat(room: room, notifications: notifications)) }
+            }
+            var chats: [(Int, Chat)] = []
+            for await chat in group { chats.append(chat) }
+            return chats.sorted { $0.0 < $1.0 }.map(\.1)
+        }
     }
 }
 
@@ -263,6 +427,12 @@ private final class EntriesListener: RoomListEntriesListener {
     private let continuation: AsyncStream<[RoomListEntriesUpdate]>.Continuation
     init(_ continuation: AsyncStream<[RoomListEntriesUpdate]>.Continuation) { self.continuation = continuation }
     func onUpdate(roomEntriesUpdate: [RoomListEntriesUpdate]) { continuation.yield(roomEntriesUpdate) }
+}
+
+private final class LoadingListener: RoomListLoadingStateListener {
+    private let continuation: AsyncStream<RoomListLoadingState>.Continuation
+    init(_ continuation: AsyncStream<RoomListLoadingState>.Continuation) { self.continuation = continuation }
+    func onUpdate(state: RoomListLoadingState) { continuation.yield(state) }
 }
 
 private final class StateListener: SyncServiceStateObserver {

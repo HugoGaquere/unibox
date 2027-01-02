@@ -35,10 +35,14 @@ final class ServerTests: XCTestCase {
         let account = try await signIn()
         let inbox = try await Inbox(account: account)
         await inbox.resume()
-        try await wait("all chats") { inbox.chats.count == 8 && inbox.chats.allSatisfy { !$0.preview.isEmpty } }
+        try await wait("all chats") { inbox.chats.count >= 11 && inbox.chats.allSatisfy { !$0.preview.isEmpty } }
         try await wait("unread count") { inbox.chats.first { $0.name == "Alice Martin" }?.unreadCount == 2 }
 
-        let visible = inbox.chats.filter { !$0.isBridgeChat }
+        try await wait("message requests") { inbox.requests.contains { $0.name == "Alex Reed" } }
+        XCTAssertFalse(inbox.acceptedChats.contains { $0.name == "Alex Reed" })
+
+        // Other tests start chats with June Park and accept the request from Lee Ng.
+        let visible = inbox.acceptedChats.filter { !$0.isBridgeChat && !["June Park", "Lee Ng"].contains($0.name) }
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: visible.map { ($0.name, $0.network) }),
                        ["Alice Martin": .whatsapp, "Lea Petit": .whatsapp, "Tom Weber": .whatsapp,
                         "Studio Nord": .instagram, "Weekend hike": .messenger, "Sam": .matrix])
@@ -58,7 +62,7 @@ final class ServerTests: XCTestCase {
         let restored = try await MatrixAccount.restore(stored)
         let restoredInbox = try await Inbox(account: restored)
         await restoredInbox.resume()
-        try await wait("chats after restoring") { restoredInbox.chats.count == 8 }
+        try await wait("chats after restoring") { restoredInbox.chats.count >= 11 }
         await restoredInbox.close()
         await restored.signOut()
         SessionStore.clear()
@@ -182,6 +186,39 @@ final class ServerTests: XCTestCase {
         for account in [account, samAccount] { await account.signOut() }
     }
 
+    func testForwarding() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let studio = try await open("Studio Nord", in: inbox)
+        try await wait("messages to forward") { self.messages(studio).count { $0.canBeForwarded } >= 4 }
+        XCTAssertFalse(messages(studio).contains { $0.content.kind == "unsupported" && $0.canBeForwarded })
+        let samAccount = try await signIn("sam")
+        let samInbox = try await Inbox(account: samAccount)
+        await samInbox.resume()
+        let his = try await open("Demo", in: samInbox)
+
+        let chosen = Array(messages(studio).filter(\.canBeForwarded).suffix(3))
+        XCTAssertEqual(chosen.map(\.content.kind), ["voice", "file", "text"])
+        let sam = try XCTUnwrap(inbox.forwardTargets.first { $0.name == "Sam" })
+        let forwarding = Forwarding(messages: chosen, source: studio, inbox: inbox)
+        await forwarding.send(to: [sam])
+        XCTAssertEqual(forwarding.progress, [sam.id: .sent])
+        try await wait("copies received, in order") { self.messages(his).suffix(3).map(\.content.kind) == ["voice", "file", "text"] }
+        XCTAssertEqual(messages(his).last?.plainText, chosen.last?.plainText)
+        // Sending again does nothing for a chat that has everything.
+        let count = messages(his).count
+        await forwarding.send(to: [sam])
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(messages(his).count, count)
+        // The copy of a voice message still plays.
+        guard case .voice(let voice, _, _) = messages(his).suffix(3).first?.content else { return XCTFail("Wrong content") }
+        _ = try await MediaLoader(client: samAccount.client).playable(voice)
+
+        for inbox in [inbox, samInbox] { await inbox.close() }
+        for account in [account, samAccount] { await account.signOut() }
+    }
+
     func testNetworkTroubleAndRecovery() async throws {
         let account = try await signIn()
         let inbox = try await Inbox(account: account)
@@ -222,6 +259,91 @@ final class ServerTests: XCTestCase {
 
         await inbox.close()
         for account in [account, leaAccount] { await account.signOut() }
+    }
+
+    func testStartingAChat() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        try await wait("bridge chats") { inbox.searchableNetworks.contains(.whatsapp) && inbox.searchableNetworks.contains(.messenger) }
+
+        let search = PersonSearch(network: .messenger, inbox: inbox)
+        search.text = "june"
+        await search.search()
+        guard case .found(let people) = search.state else { return XCTFail("Unexpected state: \(search.state)") }
+        XCTAssertEqual(people.map(\.name), ["June Park", "June Palmer"])
+        search.text = "nobody"
+        XCTAssertEqual(search.state, .idle)
+        await search.search()
+        XCTAssertEqual(search.state, .found([]))
+
+        search.network = .whatsapp
+        XCTAssertEqual(search.text, "")
+        search.text = "202 555 0143"
+        await search.search()
+        XCTAssertNotNil(search.inputProblem)
+        search.text = "+1 (202) 555-0143"
+        await search.search()
+        guard case .found(let found) = search.state, let june = found.first else { return XCTFail("Unexpected state: \(search.state)") }
+        let opened = await search.open(june)
+        let id = try XCTUnwrap(opened)
+        try await wait("the new chat's details") { inbox.chat(id)?.contactId == june.id }
+        XCTAssertEqual(inbox.chat(id)?.network, .whatsapp)
+        XCTAssertEqual(search.existingChat(with: june)?.id, id)
+
+        await inbox.close()
+        await account.signOut()
+    }
+
+    func testAcceptingAMessageRequest() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        try await wait("the request") { inbox.requests.contains { $0.name == "Lee Ng" } }
+        let request = try await open("Lee Ng", in: inbox)
+        XCTAssertTrue(request.isRequest)
+        XCTAssertEqual(request.requestAnswer, .button)
+
+        await inbox.setArchived(request.chat, true)
+        try await wait("hidden") { inbox.hiddenRequests.contains { $0.name == "Lee Ng" } && !inbox.requests.contains { $0.name == "Lee Ng" } }
+        await inbox.setArchived(request.chat, false)
+        try await wait("back") { inbox.requests.contains { $0.name == "Lee Ng" } }
+
+        await request.acceptRequest()
+        XCTAssertEqual(request.acceptance, .pending)
+        XCTAssertFalse(request.isRequest)
+        XCTAssertTrue(inbox.acceptedChats.contains { $0.name == "Lee Ng" })
+        await inbox.close()
+        await account.signOut()
+    }
+
+    func testPeopleAndMentionsInAGroup() async throws {
+        let account = try await signIn()
+        let inbox = try await Inbox(account: account)
+        await inbox.resume()
+        let mine = try await open("Weekend hike", in: inbox)
+        let people = try await inbox.people(in: mine.chat.id)
+        XCTAssertEqual(people.map(\.name), ["Demo", "Chloe", "Marc"])
+        XCTAssertEqual(people.map(\.isMe), [true, false, false])
+        try await wait("people for suggestions") { mine.people == .loaded(people) }
+        XCTAssertTrue(messages(mine).contains { $0.plainText == "@Demo can you drive?" && $0.mentions.map(\.name) == ["Demo"] })
+
+        let chloeAccount = try await signIn("messenger_1")
+        let chloeInbox = try await Inbox(account: chloeAccount)
+        await chloeInbox.resume()
+        let hers = try await open("Weekend hike", in: chloeInbox)
+
+        mine.draft = "Thanks @chl"
+        XCTAssertEqual(mine.mentionSuggestions.map(\.name), ["Chloe"])
+        mine.insertMention(try XCTUnwrap(mine.mentionSuggestions.first))
+        XCTAssertEqual(mine.draft, "Thanks @Chloe ")
+        mine.draft += "& co"
+        await mine.send()
+        try await wait("the mention") { self.messages(hers).last?.mentions.first?.userId == "@messenger_1:localhost" }
+        XCTAssertEqual(messages(hers).last?.plainText, "Thanks @Chloe & co")
+
+        for inbox in [inbox, chloeInbox] { await inbox.close() }
+        for account in [account, chloeAccount] { await account.signOut() }
     }
 
     /// Asks the server directly: tests can't link the SDK's own types, and the app doesn't send this.

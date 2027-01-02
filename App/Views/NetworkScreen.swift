@@ -19,7 +19,9 @@ struct NetworkScreen: View {
             }
             Section {
                 if problem == nil {
-                    LabeledContent("Status", value: inbox.connection == .offline ? "Unavailable" : "No problems reported")
+                    LabeledContent("Status") {
+                        Text(inbox.connection == .offline ? "Unavailable" : "No problems reported").foregroundStyle(Theme.secondary)
+                    }
                 }
                 if network == .whatsapp, isSignedOut {
                     NavigationLink("Reconnect") { LinkWhatsAppScreen(bridgeChat: bridgeChat, onOpenChat: onOpenChat) }
@@ -31,15 +33,16 @@ struct NetworkScreen: View {
                 }
             } footer: {
                 if isSignedOut {
-                    Text("Follow the instructions from your \(network.title) bridge to sign in again. Your saved chats are still available.")
+                    Text("Follow the instructions from your \(network.title) bridge to sign in again. Your saved chats are still available.").foregroundStyle(Theme.secondary)
                 } else {
-                    Text("Pip shows issues reported by the bridge. Short interruptions may go unnoticed.")
+                    Text("Pip shows issues reported by the bridge. Short interruptions may go unnoticed.").foregroundStyle(Theme.secondary)
                 }
             }
             Section("How messages travel") {
                 Text("The \(network.title) bridge on your Matrix server decrypts messages to relay them between networks.")
                     .font(.subheadline)
             }
+            .headerProminence(.increased)
         }
         .navigationTitle(network.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -74,10 +77,9 @@ private struct LinkWhatsAppScreen: View {
                 }
                 if let bridgeChat {
                     Button { onOpenChat(bridgeChat) } label: {
-                        Text("Open bridge chat").bold().frame(maxWidth: .infinity, minHeight: 52)
-                            .foregroundStyle(Theme.onAction).background(Theme.action, in: .capsule)
+                        PrimaryLabel(title: "Open bridge chat")
                     }
-                    .buttonStyle(.plain)
+                    .primaryAction()
                 }
             }
             .padding(24)

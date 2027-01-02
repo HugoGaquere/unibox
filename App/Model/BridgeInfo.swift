@@ -9,15 +9,34 @@ import Observation
 @Observable
 final class BridgeInfo {
     private(set) var features: [String: RoomFeatures] = [:]
+    /// Chats from people you aren't connected with, which their network holds back until you accept.
+    private(set) var requests: Set<String> = []
 
     @ObservationIgnored private let homeserver: String
     @ObservationIgnored private let accessToken: String
+    /// Remembers the latest answers, so that chats are right from the start, also without a connection.
+    @ObservationIgnored private let cache: URL?
     @ObservationIgnored private var position: String?
     @ObservationIgnored private var latestUpdate: Task<Void, Never>?
 
-    init(homeserver: String, accessToken: String) {
+    private struct Saved: Codable {
+        var features: [String: RoomFeatures]
+        var requests: Set<String>
+    }
+
+    init(homeserver: String, accessToken: String, cache: URL? = nil) {
         self.homeserver = homeserver.hasSuffix("/") ? String(homeserver.dropLast()) : homeserver
         self.accessToken = accessToken
+        self.cache = cache
+        if let cache, let data = try? Data(contentsOf: cache), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+            features = saved.features
+            requests = saved.requests
+        }
+    }
+
+    /// What a chat's network allows.
+    func rules(for chat: Chat) -> ChatRules {
+        ChatRules(isBridged: chat.network != .matrix && !chat.isBridgeChat, features: features[chat.id])
     }
 
     /// Returns once everything that had changed before this call is known, or couldn't be fetched.
@@ -47,19 +66,29 @@ final class BridgeInfo {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let changes = try? JSONDecoder().decode(Changes.self, from: data) else { return false }
+        // Without a position the server describes every chat, which replaces what was saved.
+        var saved = position == nil ? Saved(features: [:], requests: []) : Saved(features: features, requests: requests)
         position = changes.pos
         for (roomId, room) in changes.rooms ?? [:] {
             for event in room.requiredState ?? [] {
-                if let features = event.features { self.features[roomId] = features }
+                if let features = event.features { saved.features[roomId] = features }
+                if let isRequest = event.isRequest {
+                    if isRequest { saved.requests.insert(roomId) } else { saved.requests.remove(roomId) }
+                }
             }
         }
+        // Screens redraw when these are set, so leave them alone if nothing changed.
+        guard saved.features != features || saved.requests != requests else { return true }
+        features = saved.features
+        requests = saved.requests
+        if let cache { try? JSONEncoder().encode(saved).write(to: cache, options: .atomic) }
         return true
     }
 
     // Bridges store these under their own name, which the server's owner chose. Hence any state key.
     private static let query = """
         {"conn_id": "pip-bridges", "lists": {"all": {"ranges": [[0, 9999]], "timeline_limit": 0, \
-        "required_state": [["\(RoomFeatures.eventType)", "*"]]}}}
+        "required_state": [["\(RoomFeatures.eventType)", "*"], ["\(Changes.Bridge.eventType)", "*"]]}}}
         """
 
     struct Changes: Decodable {
@@ -70,15 +99,29 @@ final class BridgeInfo {
 
         struct StateEvent: Decodable {
             var features: RoomFeatures?
+            var isRequest: Bool?
 
             private enum CodingKeys: String, CodingKey { case type, content }
 
             init(from decoder: Decoder) throws {
                 let event = try decoder.container(keyedBy: CodingKeys.self)
-                if try event.decode(String.self, forKey: .type) == RoomFeatures.eventType {
-                    features = try? event.decode(RoomFeatures.self, forKey: .content)
+                switch try event.decode(String.self, forKey: .type) {
+                case RoomFeatures.eventType: features = try? event.decode(RoomFeatures.self, forKey: .content)
+                case Bridge.eventType: isRequest = (try? event.decode(Bridge.self, forKey: .content))?.channel?.isRequest ?? false
+                default: break
                 }
             }
+        }
+
+        /// Which chat on the other network a room mirrors.
+        struct Bridge: Decodable {
+            static let eventType = "m.bridge"
+
+            struct Channel: Decodable {
+                var isRequest: Bool?
+                enum CodingKeys: String, CodingKey { case isRequest = "com.beeper.message_request" }
+            }
+            var channel: Channel?
         }
 
         var pos: String

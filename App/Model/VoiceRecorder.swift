@@ -34,7 +34,7 @@ final class VoiceRecorder {
     func start(_ format: Format) async throws {
         guard state == .idle else { return }
         guard await AVAudioApplication.requestRecordPermission() else {
-            throw ActionError("Allow Pip to use the microphone in the Settings app to record voice messages.")
+            throw AccessError.microphone
         }
         self.format = format
         let session = AVAudioSession.sharedInstance()

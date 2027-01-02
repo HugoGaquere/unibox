@@ -1,6 +1,6 @@
 # Pip for iPhone
 
-[Feature atlas and implementation notes](FEATURES.md) · [First version](FEATURES.md#first-version) · [Top ten](FEATURES.md#top-ten)
+[Feature atlas](FEATURES.md) · [iOS 27 and Liquid Glass](GLASS.md) · [Keyboard layouts](FEATURES.md#message-box-above-the-keyboard) · [First version](FEATURES.md#first-version) · [Top ten](FEATURES.md#top-ten)
 
 **Build direction A with one change.** Unread sits above Recent. Keep the clean white list, blue actions and bubbles, horizontal network filters and small letter badges. A person checking in between other tasks should immediately see who needs a reply, which account will send it and whether any messages have stopped arriving.
 
@@ -12,14 +12,14 @@ Use the [light](mockups/light) and [dark](mockups/dark) boards as references at 
 
 <img src="icon/pip.png" width="96" alt="Pip, a black bird with a cream wing and an orange beak on yellow">
 
-Use **Pip** as the Home Screen name and in all app copy. Supply the [opaque 1024 × 1024 PNG](icon/pip.png) at its full square size. Let iOS mask the corners. The original bird faces right. Keep the yellow gradient, white wing and clear space around it. Use a 94 pt rounded version on [sign-in](mockups/light/sign-in.png) and [first sync](mockups/light/sync.png). Keep the existing blue controls and outgoing bubbles.
+Use **Pip** as the Home Screen name and in all app copy. Use [the four original layers](GLASS.md#app-icon) in Icon Composer for the Home Screen. Retain the [opaque 1024 × 1024 PNG](icon/pip.png) as the reference and fallback. Let iOS mask the corners. The original bird faces right. Keep the yellow gradient, white wing and clear space around it. Use a 94 pt rounded version on [sign-in](mockups/light/sign-in.png) and [first sync](mockups/light/sync.png). Keep the existing blue controls and outgoing bubbles.
 
 ## One inbox, one stack
 
 - [Sign in](mockups/light/sign-in.png) → [First sync](mockups/light/sync.png) → **Inbox** → **Conversation** → [Chat details](mockups/light/details.png) → [Shared media](mockups/light/shared.png). Push for depth. Present media full screen.
 - Search transforms the inbox in place. Compose and the profile photo present **New chat** and **Settings** as large sheets with their own navigation stacks. Dismiss returns to the same filter and scroll position. There is only one daily destination, so omit tabs.
-- Use SwiftUI navigation, List, toolbar, searchable, sheets, Forms, menus, alerts and native back gestures. On iOS 26 let the system own Liquid Glass, bottom search and scroll edges. Place Compose beside search. On 17–18 use system materials, search under the title and Compose in the trailing toolbar. Let the OS choose exact placements and insets. Keep glass off content.
-- Use a custom horizontal row of buttons for variable-length network names that outgrow a segmented control. Custom avatar overlays and bubbles keep network and sender legible. Use a bottom safe-area inset for the multiline composer and its reply or recording controls.
+- Use SwiftUI navigation, List, toolbar, searchable, sheets, Forms, menus, alerts and native back gestures. On iOS 27 and 26 let the system own Liquid Glass, bottom search and scroll edges. Separate Filter and Settings. Place one prominent New chat button beside Search. On 17–18 use system materials, search under the title and Compose in the trailing toolbar. Let the OS choose exact placements and insets. Keep glass off content.
+- Use a custom horizontal row of buttons for variable-length network names that outgrow a segmented control. Custom avatar overlays and bubbles keep network and sender legible. Use a bottom safe-area bar on iOS 26+ and a safe-area inset on 17–18. [Platform guide](GLASS.md) covers the exact APIs, app changes and fallbacks.
 
 ## Inbox
 
@@ -37,7 +37,7 @@ Use **Pip** as the Home Screen name and in all app copy. Supply the [opaque 1024
 
 - Open at the first unread with a labelled divider, otherwise at latest. Advance read state only through visible messages in the foreground. Preserve position when reading history. Show **Latest** above the composer when the bottom is offscreen, adding a new-message count as needed. Tap the title for details. The ellipsis offers Search in chat, Mute and Details.
 - Incoming bubbles lead, outgoing trail. Use 17 pt page margins, 80% screen width maximum, 15 × 10 pt inner padding, 21 pt radius, 5 pt gaps within a run and 12 pt between speakers. In [groups](mockups/light/group.png), reserve 40 pt for incoming authors, name above the first bubble and 32 pt photo beside the last. Start a new run after five minutes, a sender change or a divider.
-- Composer starts at 48 pt, grows to six lines then scrolls. Return adds a line. Nonblank content replaces Mic with Send. Persist drafts per room including reply context. Swipe a message right to reply. Show an author and excerpt above the field with Cancel. Tap a quoted reply to locate its source.
+- [Message box above the keyboard](FEATURES.md#message-box-above-the-keyboard) uses three separate controls on a transparent bar. Attach and Mic flank a 48 pt field that grows to six lines then scrolls. Leave 16 pt on each side, 8 pt between controls and 12 pt above the docked keyboard. Return adds a line. Nonblank content replaces Mic with Send. Persist drafts per room including reply context. Swipe a message right to reply. Keep the author, excerpt and Cancel inside the same rounded field above the draft. Tap a quoted reply to locate its source.
 - [Long press](mockups/light/message-actions.png) shows reactions and contextual Reply, Copy, Edit and Delete. Tap your reaction to remove it, another to replace it where limited to one. Tap a count for people. Edit in place with Save and Cancel. Confirm deletion with its scope. Keep Edited and Message deleted visible.
 - Plus opens supported Photos, Camera, Files, Stickers or Poll options. Use system pickers, preview and explicit Send. Show file name, size and download progress. Use the [viewer](mockups/light/media.png) for zoom, play, share and swipe down to dismiss. Tap Mic to [record](mockups/light/recording.png), Stop to review, then play, discard or send. Voice rows have play/pause, adjustable position and duration. Play one at a time.
 - [Send states](mockups/light/sending.png) appear below the bubble. Sending… → Sent to server → Read only with a real receipt. Server acceptance says nothing about delivery across the bridge. Show Retry and Delete on confirmed local failure. A later relay failure gets a separate amber service notice with bridge details. Avoid resending when the outcome is uncertain.
@@ -61,6 +61,8 @@ Use **Pip** as the Home Screen name and in all app copy. Supply the [opaque 1024
 - Details offers Favourite, Mute until turned off, Network and media. Groups add Members and See all. For one person show their identifier instead. [Appearance](mockups/light/appearance.png) defaults to System. [Storage](mockups/light/storage.png) confirms clearing downloaded media separately from messages and drafts. [Account](mockups/light/account.png) identifies server and version. [Sign out](mockups/light/sign-out.png) warns about local data and encrypted history recovery before destructive confirmation. Offer notification permission in Settings only once push works.
 
 ## Visual system
+
+Use [regular Liquid Glass](https://developer.apple.com/design/human-interface-guidelines/materials) for floating controls over scrolling content. Let the OS handle lighting, diffusion, tint preferences and accessibility. Keep the network chips, list rows, message bubbles and inline fields solid. Colours below describe content and action roles. Never set alpha values or blur radii from the boards on system materials.
 
 | Role | Light | Dark |
 | --- | --- | --- |
@@ -87,6 +89,6 @@ Use native transitions and menu feedback. Crossfade filter changes over 180 ms, 
 2. Open and reply with text. Include drafts, read boundaries, offline recovery, send failures and capability checks.
 3. Add favourites, mute, archive, invites, chat details, local search and result navigation. Test a hundred chats and a large unread backlog.
 4. Add network-specific chat creation, replies, reactions, editing, attachments, playback and recording as each bridge permits.
-5. Finish media management and appearance. Verify every slice on narrow screens, in dark mode, with VoiceOver and large text, on iOS 17 and 26. Add push independently if signing permits.
+5. Finish media management and appearance. Verify every slice on narrow screens, in dark mode, with VoiceOver and large text, on iOS 17–18, 26 and 27. Add push independently if signing permits.
 
 Pattern references include [Apple’s SwiftUI navigation and search guidance](https://developer.apple.com/videos/play/wwdc2025/323/), [Messages search](https://support.apple.com/en-gb/guide/iphone/iph17c111fb6/26/ios/26) and [Signal’s chat organisation](https://support.signal.org/hc/en-us/articles/8323539335578-Chat-Folders). The static boards use Inter and original symbol approximations. Validate native rendering on device.

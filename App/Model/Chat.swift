@@ -6,7 +6,12 @@ struct Chat: Identifiable, Hashable {
     let id: String
     var name: String
     var network: Network
-    var preview: String
+    /// The latest message, without who sent it.
+    var previewText: String
+    /// "You", or the sender's first name in a group.
+    var previewAuthor: String?
+    /// Stands for a photo, a voice message and so on.
+    var previewSymbol: String?
     var date: Date?
     var isLatestOwn = false
     var unreadCount: Int
@@ -19,9 +24,16 @@ struct Chat: Identifiable, Hashable {
     var isBridgeChat = false
     var isDirect = true
     var memberCount = 2
+    /// The other person in a bridged one-to-one chat.
+    var contactId: String?
+    /// Someone named you in a message you haven't read.
+    var mentionsMe = false
     var avatar: Media?
     /// Unsent text, shown instead of the latest message.
     var draft: String?
+
+    /// The latest message in words, such as "Nina: Photo".
+    var preview: String { [previewAuthor, previewText].compactMap { $0 }.joined(separator: ": ") }
 
     var isUnread: Bool { unreadCount > 0 || isMarkedUnread }
 
@@ -77,27 +89,35 @@ extension Chat {
         let bots = max(Int(info?.activeServiceMembersCount ?? 0), network != .matrix && !isBridgeChat ? 1 : 0)
         memberCount = max(0, Int(info?.activeMembersCount ?? 0) - bots)
         isDirect = memberCount <= 2
+        contactId = isDirect && network != .matrix && !isBridgeChat ? others.first { !Network.isBridgeBot($0) } : nil
         // A bridged one-to-one chat often has no picture of its own, so fall back to the contact's.
         let avatarUrl = info?.avatarUrl ?? (isDirect ? info?.heroes.first?.avatarUrl : nil)
         avatar = avatarUrl.map(Media.init(avatarUrl:))
 
         draft = (try? await room.loadComposerDraft(threadRoot: nil))?.plainText
 
+        mentionsMe = (info?.numUnreadMentions ?? 0) > 0
         isLatestOwn = false
         switch latest {
-        case .remote(let timestamp, _, let isOwn, _, let content):
+        case .remote(let timestamp, _, let isOwn, let profile, let content):
             isLatestOwn = isOwn
-            preview = (isOwn ? "You: " : "") + content.previewText
+            // The count leaves out muted chats.
+            if unreadCount > 0, !isOwn, content.mentions(room.ownUserId()) { mentionsMe = true }
+            previewAuthor = isOwn ? "You" : isDirect ? nil : profile.nameAndAvatar.name?.firstWord
+            previewText = content.previewText
+            previewSymbol = content.previewSymbol
             date = Date(matrixTimestamp: timestamp)
         case .local(let timestamp, _, _, let content, _):
             isLatestOwn = true
-            preview = "You: " + content.previewText
+            previewAuthor = "You"
+            previewText = content.previewText
+            previewSymbol = content.previewSymbol
             date = Date(matrixTimestamp: timestamp)
         case .remoteInvite:
-            preview = "New chat"
+            previewText = "New chat"
             date = nil
         case .none:
-            preview = info?.membership == .invited ? "New chat" : ""
+            previewText = info?.membership == .invited ? "New chat" : ""
             date = nil
         }
     }
@@ -110,12 +130,31 @@ extension Date {
 }
 
 extension TimelineItemContent {
+    func mentions(_ userId: String) -> Bool {
+        guard case .msgLike(let content) = self, case .message(let message) = content.kind else { return false }
+        return message.mentions?.userIds.contains(userId) == true
+    }
+
     var previewText: String {
         switch self {
         case .msgLike(let content): content.kind.previewText
         case .callInvite, .rtcNotification: "Call"
         case .roomMembership, .profileChange, .state: "Chat updated"
         default: "Unsupported message"
+        }
+    }
+}
+
+extension TimelineItemContent {
+    var previewSymbol: String? {
+        guard case .msgLike(let content) = self, case .message(let message) = content.kind else { return nil }
+        return switch message.msgType {
+        case .image: "photo"
+        case .video: "video"
+        case .audio(let audio): audio.voice == nil ? "music.note" : "waveform"
+        case .file: "doc"
+        case .location: "mappin.and.ellipse"
+        default: nil
         }
     }
 }
@@ -127,7 +166,10 @@ extension MsgLikeKind {
             switch message.msgType {
             case .image: "Photo"
             case .video: "Video"
-            case .audio(let audio): audio.voice == nil ? "Audio" : "Voice message"
+            case .audio(let audio) where audio.voice != nil:
+                // "Voice message · 0:18"
+                (["Voice message"] + [audio.audio?.duration ?? audio.info?.duration].compactMap { $0?.clock }).joined(separator: " · ")
+            case .audio: "Audio"
             case .file: "File"
             case .location: "Location"
             default: message.body

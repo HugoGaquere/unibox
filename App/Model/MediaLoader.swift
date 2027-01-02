@@ -1,6 +1,8 @@
 import MatrixRustSDK
+import ImageIO
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// A picture on the Matrix server. `json` also carries the key when the file is encrypted.
 struct Media: Hashable {
@@ -61,7 +63,7 @@ final class MediaLoader: @unchecked Sendable {
     /// Downloads a file, once, and returns where it is on this iPhone.
     func download(_ file: RemoteFile) async throws -> URL {
         let id = file.media.url.split(separator: "/").last.map(String.init) ?? UUID().uuidString
-        let folder = URL.cachesDirectory.appending(path: "Downloads/\(id)")
+        let folder = Self.downloads.appending(path: id)
         let name = file.name.replacingOccurrences(of: "/", with: "-")
         let target = folder.appending(path: name.isEmpty ? "file" : name)
         if FileManager.default.fileExists(atPath: target.path) { return target }
@@ -70,6 +72,16 @@ final class MediaLoader: @unchecked Sendable {
                                                    useCache: true, tempDir: nil, progressWatcher: nil)
         guard try handle.persist(path: target.path) else { throw ActionError("The file couldn't be saved.") }
         return target
+    }
+
+    /// A photo with the file name its format asks for, to share or save.
+    func photoFile(_ media: Media) async throws -> URL {
+        let url = try await download(RemoteFile(media: media, name: "photo", mimeType: "image/jpeg"))
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(source),
+              let suffix = UTType(type as String)?.preferredFilenameExtension else { throw ActionError("This isn't a photo.") }
+        let named = url.deletingLastPathComponent().appending(path: "Photo.\(suffix)")
+        if !FileManager.default.fileExists(atPath: named.path) { try FileManager.default.copyItem(at: url, to: named) }
+        return named
     }
 
     /// A voice message in a format the iPhone can play.
@@ -83,8 +95,16 @@ final class MediaLoader: @unchecked Sendable {
         return converted
     }
 
+    private static let downloads = URL.cachesDirectory.appending(path: "Downloads")
+
     static func clearDownloads() {
-        try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "Downloads"))
+        try? FileManager.default.removeItem(at: downloads)
+    }
+
+    /// Bytes taken by files that were opened or played.
+    static func downloadsSize() -> Int {
+        let files = FileManager.default.enumerator(at: downloads, includingPropertiesForKeys: [.fileSizeKey])?.allObjects ?? []
+        return files.compactMap { ($0 as? URL).flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } }.reduce(0, +)
     }
 
     private func key(_ media: Media, _ size: Int?) -> NSString { "\(media.url)#\(size ?? 0)" as NSString }

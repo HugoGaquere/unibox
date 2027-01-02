@@ -5,19 +5,26 @@ struct MessageRow: View {
     let row: ConversationRow
     let conversation: Conversation
     @Binding var messageToDelete: Message?
-    @Binding var openedImage: Media?
+    @Binding var openedPhoto: OpenedPhoto?
     /// A video or file to show in the system viewer.
     @Binding var openedFile: URL?
+    @Binding var reactionSheet: ReactionSheet?
+    let onReply: (Message) -> Void
+    let onForward: (Message) -> Void
+    /// Opens the chat in the network's own app.
+    let onOpenApp: () -> Void
     @Environment(\.mediaLoader) private var loader
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isOpening = false
 
-    /// The most common reactions. Each network allows one per person, so picking another replaces it.
-    private static let quickReactions = ["❤️", "👍", "😂", "😮", "😢", "🙏"]
+    /// Each network allows one reaction per person, so picking another replaces it.
+    @AppStorage(QuickReactions.key) private var quickReactions = QuickReactions.standard
+    @AppStorage(QuickReactions.doubleTapKey) private var reactsToDoubleTap = true
 
     var body: some View {
         switch row {
         case .day(_, let date):
-            Text(Self.dayText(date))
+            Text(date.dayAndTime)
                 .font(.footnote)
                 .foregroundStyle(Theme.secondary)
                 .frame(maxWidth: .infinity)
@@ -35,14 +42,44 @@ struct MessageRow: View {
             .padding(.horizontal, 17)
             .padding(.vertical, 14)
         case .message(let message, let startsRun, let endsRun):
-            if case .bridgeNotice(let text) = message.content {
+            if case .event(let text) = message.content {
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 8)
+            } else if case .bridgeNotice(let text) = message.content {
                 WarningCard(title: "Message from the \(conversation.chat.network.title) bridge", detail: text)
                     .padding(.horizontal, 17)
                     .padding(.top, 12)
+            } else if let selection = conversation.selection {
+                selectable(message, isSelected: selection.contains(message.id)) { messageRow(message, startsRun: startsRun, endsRun: endsRun) }
             } else {
                 messageRow(message, startsRun: startsRun, endsRun: endsRun)
             }
         }
+    }
+
+    /// The message with a circle to tick. Its own buttons and links rest meanwhile.
+    private func selectable(_ message: Message, isSelected: Bool, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 0) {
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(isSelected ? Theme.onAction : Theme.secondary, Theme.action)
+                .opacity(message.canBeForwarded ? 1 : 0)
+                .padding(.leading, 16)
+            content().allowsHitTesting(false)
+        }
+        .contentShape(.rect)
+        .onTapGesture {
+            guard message.canBeForwarded else { return }
+            if isSelected { conversation.selection?.remove(message.id) } else { conversation.selection?.insert(message.id) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenDescription(message))
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
     private var line: some View { Rectangle().fill(Theme.action.opacity(0.3)).frame(height: 1) }
@@ -62,11 +99,13 @@ struct MessageRow: View {
                     Text(message.senderName).font(.footnote.weight(.semibold)).foregroundStyle(Theme.action)
                         .padding(.leading, 14)
                 }
-                bubble(message)
-                if !message.reactions.isEmpty { reactions(message) }
+                CornerLayout(isMirrored: message.isOwn) {
+                    bubble(message)
+                    if !message.reactions.isEmpty { reactions(message) }
+                }
                 status(message)
             }
-            .containerRelativeWidth(0.8, alignment: message.isOwn ? .trailing : .leading)
+            .containerRelativeWidth(typeSize.isAccessibilitySize ? 0.95 : 0.8, alignment: message.isOwn ? .trailing : .leading)
             if !message.isOwn { Spacer(minLength: 0) }
         }
         .padding(.horizontal, 17)
@@ -84,7 +123,24 @@ struct MessageRow: View {
             }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 21))
             .contextMenu { actions(message) }
+            // Simultaneous, so that links in the text open without waiting for a second tap.
+            .simultaneousGesture(TapGesture(count: 2).onEnded { react(to: message) }, including: canDoubleTap(message) ? .all : .subviews)
             .modifier(Spoken(description: spokenDescription(message), hasControls: message.content.hasControls))
+            .accessibilityActions {
+                if conversation.canReply(to: message) {
+                    Button("Reply to \(message.isOwn ? "yourself" : message.senderName.firstWord)") { onReply(message) }
+                }
+            }
+    }
+
+    private func canDoubleTap(_ message: Message) -> Bool {
+        guard reactsToDoubleTap, case .text = message.content else { return false }
+        return conversation.canReact(to: message)
+    }
+
+    private func react(to message: Message) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task { await conversation.toggleReaction(quickReactions.doubleTap, on: message) }
     }
 
     @ViewBuilder private func bubbleContent(_ message: Message) -> some View {
@@ -95,10 +151,10 @@ struct MessageRow: View {
             }
         case .image(let media, let aspectRatio, let caption):
             VStack(alignment: .leading, spacing: 5) {
-                Button { openedImage = media } label: {
+                Button { openedPhoto = OpenedPhoto(message) } label: {
                     Theme.incoming
                         .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
-                        .overlay { RemoteImage(media: media, size: 900) { Image(systemName: "photo").foregroundStyle(Theme.secondary) } }
+                        .overlay { RemoteImage(media: automatic(media), size: 900) { Image(systemName: "photo").foregroundStyle(Theme.secondary) } }
                         .frame(maxWidth: 280)
                         .clipShape(.rect(cornerRadius: 21))
                 }
@@ -111,7 +167,7 @@ struct MessageRow: View {
                 Button { open(file) } label: {
                     Theme.incoming
                         .aspectRatio(min(max(aspectRatio, 0.6), 1.8), contentMode: .fit)
-                        .overlay { RemoteImage(media: thumbnail, size: 900) { Color.clear } }
+                        .overlay { RemoteImage(media: automatic(thumbnail), size: 900) { Color.clear } }
                         .overlay { if isOpening { ProgressView() } else { PlaySymbol() } }
                         .overlay(alignment: .bottomTrailing) {
                             if let duration, duration > 0 {
@@ -129,12 +185,12 @@ struct MessageRow: View {
             }
         case .voice(let file, let duration, let waveform):
             filled(message) {
-                VoiceBubble(id: message.id, duration: duration, waveform: waveform,
+                VoiceBubble(source: playerSource(message), duration: duration, waveform: waveform,
                             color: message.isOwn ? Theme.onAction : Theme.action,
                             buttonColor: message.isOwn ? Theme.action : Theme.onAction) {
                     guard let loader else { throw ActionError("This voice message can't be loaded.") }
                     return try await loader.playable(file)
-                } onError: { conversation.errorMessage = friendlyMessage(for: $0) }
+                }
             }
         case .file(let file, let size, let caption):
             filled(message) {
@@ -155,10 +211,42 @@ struct MessageRow: View {
             filled(message) { Label(title, systemImage: symbol) }
         case .deleted:
             filled(message, isMuted: true) { Text("Message deleted").italic() }
-        case .bridgeNotice(let text):
+        case .unsupported(let text):
+            fallbackCard(Message.unsupportedTitle(text))
+        case .event(let text), .bridgeNotice(let text):
             Text(text)
         }
     }
+
+    /// The event's own ID stays the same when the chat is opened again, so the bubble still knows that it is playing.
+    private func playerSource(_ message: Message) -> VoicePlayer.Source {
+        let chat = conversation.chat
+        let sender = message.isOwn ? "You" : message.senderName.firstWord
+        return VoicePlayer.Source(id: message.eventId ?? message.id, title: chat.isDirect ? chat.name : "\(sender) · \(chat.name)",
+                                  route: message.eventId.map { .message(chatId: chat.id, eventId: $0) } ?? .chat(chat.id))
+    }
+
+    private func fallbackCard(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline).foregroundStyle(Theme.label)
+            Text("Pip can't show this message.").font(.subheadline).foregroundStyle(Theme.secondary)
+            if conversation.chat.network != .matrix {
+                Button("Open in \(conversation.chat.network.title)", action: onOpenApp)
+                    .buttonStyle(.plain)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.action)
+                    .frame(minHeight: 44)
+            }
+        }
+        .padding(.horizontal, 15)
+        .padding(.top, 12)
+        .padding(.bottom, conversation.chat.network == .matrix ? 12 : 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.incoming, in: .rect(cornerRadius: 20))
+    }
+
+    /// Pictures from someone you haven't accepted load only when you tap them.
+    private func automatic(_ media: Media?) -> Media? { conversation.isRequest ? nil : media }
 
     private func open(_ file: RemoteFile) {
         guard !isOpening, let loader else { return }
@@ -191,19 +279,20 @@ struct MessageRow: View {
         HStack(spacing: 5) {
             ForEach(message.reactions) { reaction in
                 Button {
-                    Task { await conversation.toggleReaction(reaction.key, on: message) }
+                    reactionSheet = .people(message)
                 } label: {
                     Text(reaction.count > 1 ? "\(reaction.key) \(reaction.count)" : reaction.key)
                         .font(.footnote)
                         .padding(.horizontal, 9)
                         .frame(minHeight: 28)
-                        .background(reaction.isMine ? Theme.action.opacity(0.18) : Theme.incoming, in: .capsule)
-                        .overlay(Capsule().strokeBorder(reaction.isMine ? Theme.action : .clear))
+                        .background(reaction.isMine ? Theme.action.opacity(0.18) : .clear, in: .capsule)
+                        .background(Theme.conversation, in: .capsule)
+                        .overlay(Capsule().strokeBorder(reaction.isMine ? Theme.action : Theme.rule))
                         .contentShape(.rect.inset(by: -8))
                 }
                 .buttonStyle(.plain)
-                .disabled(!conversation.canReact(to: message))
                 .accessibilityLabel("\(reaction.key), \(reaction.count)")
+                .accessibilityHint("Shows who reacted")
                 .accessibilityAddTraits(reaction.isMine ? .isSelected : [])
             }
         }
@@ -245,25 +334,33 @@ struct MessageRow: View {
     // MARK: - Actions
 
     @ViewBuilder private func actions(_ message: Message) -> some View {
-        if conversation.canReact(to: message) {
-            ControlGroup {
-                ForEach(Self.quickReactions, id: \.self) { emoji in
-                    Button { Task { await conversation.toggleReaction(emoji, on: message) } } label: {
-                        Label { Text(emoji) } icon: { Image(uiImage: Self.image(of: emoji)) }
+        Group {
+            if conversation.canReact(to: message) {
+                ControlGroup {
+                    ForEach(quickReactions.favourites, id: \.self) { emoji in
+                        Button { Task { await conversation.toggleReaction(emoji, on: message) } } label: {
+                            Label { Text(emoji) } icon: { Image(uiImage: Self.image(of: emoji)) }
+                        }
                     }
+                    Button("More reactions", systemImage: "plus") { reactionSheet = .pick(message) }
                 }
+                .controlGroupStyle(.palette)
             }
-            .controlGroupStyle(.palette)
+            if conversation.canReply(to: message) {
+                Button("Reply", systemImage: "arrowshape.turn.up.left") { onReply(message) }
+            }
+            if case .text = message.content {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
+            }
+            if message.canBeForwarded, !conversation.isRequest {
+                Button("Forward", systemImage: "arrowshape.turn.up.right") { onForward(message) }
+                Button("Select messages", systemImage: "checkmark.circle") { conversation.selection = [message.id] }
+            }
+            if conversation.canEdit(message) {
+                Button("Edit", systemImage: "pencil") { conversation.edit(message) }
+            }
         }
-        if conversation.canReply(to: message) {
-            Button("Reply", systemImage: "arrowshape.turn.up.left") { conversation.reply(to: message) }
-        }
-        if case .text = message.content {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
-        }
-        if conversation.canEdit(message) {
-            Button("Edit", systemImage: "pencil") { conversation.edit(message) }
-        }
+        .tint(Theme.label)
         if conversation.canDelete(message) {
             Button("Delete", systemImage: "trash", role: .destructive) { messageToDelete = message }
         }
@@ -287,12 +384,31 @@ struct MessageRow: View {
         parts.append(message.date.formatted(date: .omitted, time: .shortened))
         return parts.joined(separator: ", ")
     }
+}
 
-    private static func dayText(_ date: Date) -> String {
-        if Calendar.current.isDateInToday(date) { return "Today" }
-        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
-        let isThisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-        return date.formatted(isThisYear ? .dateTime.weekday(.wide).day().month(.wide) : .dateTime.day().month(.wide).year())
+/// A bubble with its reactions on the lower corner, towards the middle of the screen. Reactions wider than the bubble
+/// start at its edge, so that the bubble never moves.
+private struct CornerLayout: Layout {
+    let isMirrored: Bool
+    private static let overlap: CGFloat = 10
+    private static let overhang: CGFloat = 12
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let bubble = subviews.first?.sizeThatFits(proposal) else { return .zero }
+        guard subviews.count > 1 else { return bubble }
+        let reactions = subviews[1].sizeThatFits(proposal)
+        return CGSize(width: max(bubble.width, reactions.width), height: bubble.height + reactions.height - Self.overlap)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let bubble = subviews.first else { return }
+        let size = bubble.sizeThatFits(proposal)
+        bubble.place(at: CGPoint(x: isMirrored ? bounds.maxX - size.width : bounds.minX, y: bounds.minY), proposal: ProposedViewSize(size))
+        guard subviews.count > 1 else { return }
+        let reactions = subviews[1].sizeThatFits(proposal)
+        let indent = max(0, size.width + Self.overhang - reactions.width)
+        subviews[1].place(at: CGPoint(x: isMirrored ? bounds.maxX - indent - reactions.width : bounds.minX + indent,
+                                      y: bounds.minY + size.height - Self.overlap), proposal: ProposedViewSize(reactions))
     }
 }
 
@@ -320,8 +436,8 @@ private struct Spoken: ViewModifier {
 private extension Message.Content {
     var hasControls: Bool {
         switch self {
-        case .image, .video, .voice, .file: true
-        case .text, .attachment, .bridgeNotice, .deleted: false
+        case .image, .video, .voice, .file, .unsupported: true
+        case .text, .attachment, .event, .bridgeNotice, .deleted: false
         }
     }
 }

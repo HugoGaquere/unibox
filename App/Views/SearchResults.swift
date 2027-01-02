@@ -14,7 +14,7 @@ struct SearchResults: View {
     private var hits: [MessageSearch.Hit] {
         search.hits.filter { hit in
             guard let chat = inbox.chat(hit.chatId) else { return false }
-            return !chat.isBridgeChat && (network == nil || chat.network == network)
+            return !chat.isBridgeChat && !inbox.bridges.requests.contains(chat.id) && (network == nil || chat.network == network)
         }
     }
 
@@ -65,7 +65,7 @@ struct SearchResults: View {
             } description: {
                 Text("Your chats are still searchable.")
             } actions: {
-                Button("Try again") { Task { await search.search(text) } }.buttonStyle(.borderedProminent)
+                Button("Try again") { Task { await search.search(text) } }.buttonStyle(.borderedProminent).foregroundStyle(Theme.onAction)
             }
         } else if search.isSearching {
             ProgressView()
@@ -83,7 +83,7 @@ struct SearchResults: View {
             } description: {
                 Text("No matches in saved messages. Older messages may be missing.")
             } actions: {
-                Button("Clear search", action: onClear).buttonStyle(.borderedProminent)
+                Button("Clear search", action: onClear).buttonStyle(.borderedProminent).foregroundStyle(Theme.onAction)
             }
         }
     }
@@ -148,6 +148,7 @@ func highlighted(_ text: String, _ query: String) -> AttributedString {
             if let lower = AttributedString.Index(range.lowerBound, within: result),
                let upper = AttributedString.Index(range.upperBound, within: result) {
                 result[lower..<upper].backgroundColor = Theme.match
+                result[lower..<upper].foregroundColor = Theme.matchText
             }
             start = range.upperBound
         }

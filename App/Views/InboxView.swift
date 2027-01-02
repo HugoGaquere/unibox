@@ -1,30 +1,23 @@
 import SwiftUI
 
-enum Route: Hashable {
-    case chat(String)
-    case message(chatId: String, eventId: String)
-    case network(Network)
-    case unread, archived, invitations
-}
-
 struct InboxView: View {
     let inbox: Inbox
     let account: MatrixAccount
 
-    @State private var path: [Route] = []
+    @State private var router = Router()
     @State private var network: Network?
     @State private var folder = InboxSections.Folder.inbox
     @State private var search = ""
     @State private var isSearching = false
-    @State private var showsSettings = false
-    @State private var lastArchived: Chat?
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showsNewChat = false
+    /// True once connecting takes long enough to mention.
+    @State private var isSlowToConnect = false
 
     /// More unread chats than this move behind "See all", so Recent stays in reach.
     private static let unreadPreview = 4
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $router.path) {
             Group {
                 if isSearching { searchScreen } else { list }
             }
@@ -35,35 +28,68 @@ struct InboxView: View {
             .navigationDestination(for: Route.self, destination: destination)
         }
         .tint(Theme.action)
+        .environment(router)
         .environment(\.mediaLoader, inbox.media)
-        .sheet(isPresented: $showsSettings) {
-            SettingsView(inbox: inbox, account: account) { chat in
-                showsSettings = false
-                path = [.chat(chat.id)]
+        .sheet(isPresented: $router.showsSettings) {
+            SettingsView(inbox: inbox, account: account) { router.open(.chat($0.id)) }.environment(router)
+        }
+        .sheet(isPresented: $showsNewChat) {
+            NewChatSheet(inbox: inbox, network: network) { route in
+                showsNewChat = false
+                router.open(route)
             }
+        }
+        .alert("Can't open \(router.missingApp?.title ?? "")", isPresented: isPresent($router.missingApp)) {
+            Button("OK") { router.missingApp = nil }
+        } message: {
+            Text("Check that \(router.missingApp?.title ?? "") is installed.")
+        }
+        .onChange(of: inbox.connection) { old, new in
+            if old != .offline, new == .offline { AccessibilityNotification.Announcement("You're offline").post() }
+        }
+        .onChange(of: inbox.problems.map { $0.network }) { old, new in
+            for network in old where !new.contains(network) {
+                AccessibilityNotification.Announcement("\(network.title) reconnected").post()
+            }
+        }
+        .task(id: inbox.connection) {
+            isSlowToConnect = false
+            guard inbox.connection == .connecting else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { isSlowToConnect = true }
         }
     }
 
     private var list: some View {
-        let sections = InboxSections(chats: inbox.chats, folder: folder, network: network)
+        let sections = InboxSections(chats: inbox.acceptedChats, folder: folder, network: network)
         return List {
             if inbox.connection == .offline {
                 WarningCard(title: "You're offline", detail: "Showing saved messages. New ones will arrive when you reconnect.")
                     .plainRow()
             } else {
+                if isSlowToConnect, inbox.hasLoaded {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Connecting…").font(.subheadline).foregroundStyle(Theme.secondary)
+                    }
+                    .plainRow()
+                }
                 networkWarning
             }
-            if folder == .inbox, !inbox.invites.isEmpty {
-                Button { path.append(.invitations) } label: {
-                    DisclosureRow(title: "Invitations (\(inbox.invites.count))")
+            if folder == .inbox {
+                let requests = inbox.requests.filter { network == nil || $0.network == network }
+                if !requests.isEmpty || !inbox.hiddenRequests.isEmpty {
+                    CountRow(title: "Message requests", symbol: "person", count: requests.count) { router.open(.requests) }
                 }
-                .plainRow()
+                if !inbox.invites.isEmpty {
+                    CountRow(title: "Invitations", symbol: "envelope", count: inbox.invites.count) { router.open(.invitations) }
+                }
             }
             if !sections.unread.isEmpty {
                 SectionTitle("Unread")
                 rows(Array(sections.unread.prefix(Self.unreadPreview)))
                 if sections.unread.count > Self.unreadPreview {
-                    Button { path.append(.unread) } label: {
+                    Button { router.open(.unread) } label: {
                         DisclosureRow(title: "See all \(sections.unread.count) unread chats")
                     }
                     .plainRow()
@@ -78,21 +104,26 @@ struct InboxView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.canvas)
         .overlay { emptyState(isEmpty: sections.isEmpty) }
-        .overlay(alignment: .bottom) { undoBar }
-        .modifier(TopBar { filterBar })
+        .modifier(UndoBar())
+        .modifier(EdgeBar(edge: .top, background: Theme.canvas) {
+            VStack(spacing: 4) {
+                NetworkFilter(networks: inbox.networks, selection: $network)
+                MiniPlayer { router.open($0) }.padding(.horizontal, 20).padding(.bottom, 6)
+            }
+        })
     }
 
     /// One warning however many networks have trouble.
     @ViewBuilder private var networkWarning: some View {
         let problems = inbox.problems
         if problems.count == 1, let (network, problem) = problems.first {
-            Button { path.append(.network(network)) } label: {
+            Button { router.open(.network(network)) } label: {
                 WarningCard(title: problem.title(network), detail: problem.detail, opensMore: true)
             }
             .buttonStyle(.plain)
             .plainRow()
         } else if problems.count > 1 {
-            Button { showsSettings = true } label: {
+            Button { router.showsSettings = true } label: {
                 WarningCard(title: "\(problems.count) networks need attention",
                             detail: problems.map { $0.network.title }.formatted(.list(type: .and)), opensMore: true)
             }
@@ -103,19 +134,19 @@ struct InboxView: View {
 
     private var searchScreen: some View {
         SearchResults(text: search.trimmingCharacters(in: .whitespaces), chats: searchResults, network: network, inbox: inbox,
-                      onOpen: { path.append($0) }, onClear: { search = "" })
+                      onOpen: { router.open($0) }, onClear: { search = "" })
             .background(Theme.canvas)
-            .modifier(TopBar { filterBar })
+            .modifier(EdgeBar(edge: .top, background: Theme.canvas) { NetworkFilter(networks: inbox.networks, selection: $network) })
     }
 
     private func rows(_ chats: [Chat]) -> some View {
         ForEach(chats) { chat in
-            ChatRow(chat: chat, inbox: inbox, onArchive: { archive(chat) }) { path.append(.chat(chat.id)) }
+            ChatRow(chat: chat, inbox: inbox, onArchive: { archive(chat) }) { router.open(.chat(chat.id)) }
         }
     }
 
     private var searchResults: [Chat] {
-        inbox.chats.filter { chat in
+        inbox.acceptedChats.filter { chat in
             !chat.isInvite && !chat.isBridgeChat && (network == nil || chat.network == network)
                 && (search.isEmpty || chat.name.localizedStandardContains(search.trimmingCharacters(in: .whitespaces)))
         }
@@ -124,81 +155,79 @@ struct InboxView: View {
     @ViewBuilder private func destination(_ route: Route) -> some View {
         switch route {
         case .chat(let id):
-            ConversationScreen(inbox: inbox, chatId: id) { path.append(.network($0)) }
+            ConversationScreen(inbox: inbox, chatId: id)
         case .message(let chatId, let eventId):
-            ConversationScreen(inbox: inbox, chatId: chatId, focusedEventId: eventId) { path.append(.network($0)) }
+            ConversationScreen(inbox: inbox, chatId: chatId, focusedEventId: eventId)
+        case .details(let chatId):
+            ChatDetailsScreen(inbox: inbox, chatId: chatId)
+        case .mute(let chatId):
+            MuteScreen(inbox: inbox, chatId: chatId)
+        case .members(let chatId):
+            MembersScreen(inbox: inbox, chatId: chatId)
+        case .member(let person, let chatId):
+            MemberScreen(inbox: inbox, person: person, chatId: chatId)
+        case .sharedMedia(let chatId):
+            SharedMediaScreen(inbox: inbox, chatId: chatId)
         case .network(let network):
-            NetworkScreen(network: network, inbox: inbox) { path.append(.chat($0.id)) }
+            NetworkScreen(network: network, inbox: inbox) { router.open(.chat($0.id)) }
         case .unread:
-            let unread = InboxSections(chats: inbox.chats, folder: folder, network: network).unread
-            ChatListScreen(title: "Unread", chats: unread, empty: "No unread chats", inbox: inbox, path: $path)
+            let unread = InboxSections(chats: inbox.acceptedChats, folder: folder, network: network).unread
+            ChatListScreen(title: "Unread", chats: unread, empty: "No unread chats", inbox: inbox)
         case .archived:
-            let archived = InboxSections(chats: inbox.chats, folder: .archived, network: network)
+            let archived = InboxSections(chats: inbox.acceptedChats, folder: .archived, network: network)
             ChatListScreen(title: "Archived", chats: archived.unread + archived.recent, empty: "No archived chats",
-                           inbox: inbox, path: $path)
+                           inbox: inbox)
         case .invitations:
             InvitationsScreen(inbox: inbox)
+        case .requests:
+            RequestsScreen(inbox: inbox)
+        case .hiddenRequests:
+            HiddenRequestsScreen(inbox: inbox)
         }
     }
 
     // MARK: - Bars
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            if inbox.connection == .connecting, inbox.hasLoaded {
-                ProgressView().accessibilityLabel("Connecting")
-            }
+        ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Picker("Show", selection: $folder) {
                     Label("Inbox", systemImage: "tray").tag(InboxSections.Folder.inbox)
                     Label("Favourites", systemImage: "star").tag(InboxSections.Folder.favourites)
                 }
-                Button("Archived", systemImage: "archivebox") { path.append(.archived) }
+                Button("Archived", systemImage: "archivebox") { router.open(.archived) }
             } label: {
                 Label("Filter", systemImage: "line.3.horizontal.decrease")
             }
-            Button("Settings", systemImage: "person.crop.circle") { showsSettings = true }
+            .tint(Theme.label)
         }
-    }
-
-    @ViewBuilder private var filterBar: some View {
-        if inbox.networks.count > 1 {
-            if typeSize.isAccessibilitySize {
-                Picker("Network", selection: $network) {
-                    Text("All networks").tag(Network?.none)
-                    ForEach(inbox.networks) { Text($0.title).tag(Network?.some($0)) }
+        if #available(iOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { router.showsSettings = true } label: {
+                if let me = inbox.me, me.avatar != nil {
+                    Avatar(name: me.name, media: me.avatar, size: 32)
+                } else {
+                    Image(systemName: "person.crop.circle")
                 }
-                .pickerStyle(.menu)
-                .padding(.vertical, 4)
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        chip("All", value: nil)
-                        ForEach(inbox.networks) { chip($0.title, value: $0) }
-                    }
-                    .padding(.horizontal, 20)
-                }
-                .scrollIndicators(.hidden)
             }
+            .tint(Theme.label)
+            .accessibilityLabel("Settings")
+        }
+        if #available(iOS 26, *) {
+            DefaultToolbarItem(kind: .search, placement: .bottomBar)
+            if !isSearching {
+                ToolbarSpacer(.fixed, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) { newChatButton.buttonStyle(.glassProminent) }
+            }
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { newChatButton }
         }
     }
 
-    private func chip(_ title: String, value: Network?) -> some View {
-        let isSelected = network == value
-        return Button {
-            withAnimation(.easeInOut(duration: 0.18)) { network = value }
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
-                .frame(minHeight: 34)
-                .foregroundStyle(isSelected ? Theme.canvas : Theme.label)
-                .background(isSelected ? Theme.label : Theme.incoming, in: .capsule)
-                .frame(minHeight: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    private var newChatButton: some View {
+        Button("New chat", systemImage: "square.and.pencil") { showsNewChat = true }.tint(Theme.action)
     }
 
     @ViewBuilder private func emptyState(isEmpty: Bool) -> some View {
@@ -227,44 +256,8 @@ struct InboxView: View {
 
     private func archive(_ chat: Chat) {
         Task {
-            await inbox.setArchived(chat, true)
-            withAnimation { lastArchived = chat }
-            try? await Task.sleep(for: .seconds(5))
-            if lastArchived == chat { withAnimation { lastArchived = nil } }
-        }
-    }
-
-    @ViewBuilder private var undoBar: some View {
-        if let chat = lastArchived {
-            HStack {
-                Text("Archived").foregroundStyle(Theme.canvas)
-                Spacer()
-                Button("Undo") {
-                    withAnimation { lastArchived = nil }
-                    Task { await inbox.setArchived(chat, false) }
-                }
-                .bold()
-                .foregroundStyle(Theme.canvas)
-            }
-            .padding(.horizontal, 18)
-            .frame(minHeight: 48)
-            .background(Theme.label, in: .capsule)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 8)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-}
-
-/// Pins a bar above a list. iOS 26 blends it into the navigation bar; earlier versions need a background.
-private struct TopBar<Bar: View>: ViewModifier {
-    @ViewBuilder let bar: Bar
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.safeAreaBar(edge: .top) { bar }
-        } else {
-            content.safeAreaInset(edge: .top, spacing: 0) { bar.frame(maxWidth: .infinity).background(Theme.canvas) }
+            guard await inbox.setArchived(chat, true) else { return }
+            router.offerUndo("Archived") { await inbox.setArchived(chat, false) }
         }
     }
 }
@@ -298,6 +291,30 @@ private struct DisclosureRow: View {
     }
 }
 
+/// A way to chats that wait outside the lists.
+private struct CountRow: View {
+    let title: String
+    let symbol: String
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).foregroundStyle(Theme.action).frame(minWidth: 24).accessibilityHidden(true)
+                Text(title).foregroundStyle(Theme.label)
+                Spacer()
+                if count > 0 { Text("\(count)").foregroundStyle(Theme.secondary) }
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .plainRow()
+    }
+}
+
 extension View {
     /// A list row without separator or system background.
     func plainRow() -> some View {
@@ -312,12 +329,12 @@ private struct ChatListScreen: View {
     let chats: [Chat]
     let empty: String
     let inbox: Inbox
-    @Binding var path: [Route]
+    @Environment(Router.self) private var router
 
     var body: some View {
         List(chats) { chat in
             ChatRow(chat: chat, inbox: inbox, onArchive: { Task { await inbox.setArchived(chat, true) } }) {
-                path.append(.chat(chat.id))
+                router.open(.chat(chat.id))
             }
         }
         .listStyle(.plain)
@@ -329,6 +346,8 @@ private struct ChatListScreen: View {
 
 private struct InvitationsScreen: View {
     let inbox: Inbox
+    @Environment(Router.self) private var router
+    @State private var declining: Chat?
 
     var body: some View {
         List(inbox.invites) { chat in
@@ -341,15 +360,27 @@ private struct InvitationsScreen: View {
                     }
                 }
                 HStack {
-                    Button("Accept") { Task { await inbox.accept(chat) } }.buttonStyle(.borderedProminent)
-                    Button("Decline", role: .destructive) { Task { await inbox.decline(chat) } }.buttonStyle(.bordered)
+                    Button("Accept") { accept(chat) }.buttonStyle(.borderedProminent).foregroundStyle(Theme.onAction)
+                    Button("Decline", role: .destructive) { declining = chat }.buttonStyle(.bordered)
                 }
             }
             .padding(.vertical, 6)
         }
         .listStyle(.plain)
         .overlay { if inbox.invites.isEmpty { ContentUnavailableView("No invitations", systemImage: "envelope") } }
+        .confirmationDialog("Decline this invitation?", isPresented: isPresent($declining), titleVisibility: .visible, presenting: declining) { chat in
+            Button("Decline", role: .destructive) { Task { await inbox.decline(chat) } }
+        } message: { chat in
+            Text("You won't join \(chat.name) unless you're invited again.")
+        }
         .navigationTitle("Invitations")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func accept(_ chat: Chat) {
+        Task {
+            await inbox.accept(chat)
+            if await inbox.waitForChat(chat.id) { router.open(.chat(chat.id)) }
+        }
     }
 }
