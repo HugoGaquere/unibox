@@ -5,16 +5,40 @@ import XCTest
 
 final class UnitTests: XCTestCase {
     func testDetectsNetworkFromBridgedContactsAndBots() {
-        XCTAssertEqual(Network.detect(userIds: ["@me:example.org", "@whatsapp_123:example.org"]), .whatsapp)
-        XCTAssertEqual(Network.detect(userIds: ["@instagrambot:example.org"]), .instagram)
-        XCTAssertEqual(Network.detect(userIds: ["@messenger_42:example.org"]), .messenger)
-        XCTAssertTrue(Network.isBridgeBot("@whatsappbot:example.org"))
-        XCTAssertFalse(Network.isBridgeBot("@whatsapp_123:example.org"))
+        XCTAssertEqual(Network.detect(userIds: ["@me:example.org", "@whatsapp_123:example.org"], for: "@me:example.org"), .whatsapp)
+        XCTAssertEqual(Network.detect(userIds: ["@instagrambot:example.org"], for: "@me:example.org"), .instagram)
+        XCTAssertEqual(Network.detect(userIds: ["@messenger_42:example.org"], for: "@me:example.org"), .messenger)
+        XCTAssertTrue(Network.isBridgeBot("@whatsappbot:example.org", for: "@me:example.org"))
+        XCTAssertFalse(Network.isBridgeBot("@whatsapp_123:example.org", for: "@me:example.org"))
     }
 
     func testOrdinaryUsersAreNotMistakenForBridges() {
-        XCTAssertEqual(Network.detect(userIds: []), .matrix)
-        XCTAssertEqual(Network.detect(userIds: ["@signalman:example.org", "@bob:whatsapp_.org"]), .matrix)
+        XCTAssertEqual(Network.detect(userIds: [], for: "@me:example.org"), .matrix)
+        XCTAssertEqual(Network.detect(userIds: ["@signalman:example.org", "@bob:whatsapp_.org"], for: "@me:example.org"), .matrix)
+    }
+
+    func testAccountsOnOtherServersAreNotBridges() {
+        XCTAssertEqual(Network.detect(userIds: ["@whatsappbot:evil.org", "@whatsapp_123:evil.org"], for: "@me:example.org"), .matrix)
+        XCTAssertFalse(Network.isBridgeBot("@whatsappbot:evil.org", for: "@me:example.org"))
+        XCTAssertFalse(Network.isBridgeBot("@whatsappbot:example.org", for: "@me:example.org:8448"))
+        XCTAssertTrue(Network.isBridgeBot("@whatsappbot:example.org:8448", for: "@me:example.org:8448"))
+    }
+
+    func testPasswordsOnlyGoOverSecureConnections() {
+        XCTAssertTrue(MatrixAccount.isInsecure("http://matrix.example.org"))
+        XCTAssertTrue(MatrixAccount.isInsecure("HTTP://192.168.1.2:8008"))
+        XCTAssertTrue(MatrixAccount.isInsecure("http://localhost.example.org"))
+        for server in ["example.org", "https://matrix.example.org", "http://localhost:8008"] { XCTAssertFalse(MatrixAccount.isInsecure(server)) }
+    }
+
+    func testDownloadsDontMixUpFiles() {
+        func location(_ url: String, _ name: String) -> URL {
+            MediaLoader.location(of: RemoteFile(media: Media(avatarUrl: url), name: name, mimeType: "text/plain"))
+        }
+        XCTAssertEqual(location("mxc://a.org/1", "note.txt"), location("mxc://a.org/1", "note.txt"))
+        XCTAssertNotEqual(location("mxc://a.org/1", "note.txt"), location("mxc://b.org/1", "note.txt"))
+        XCTAssertEqual(location("mxc://a.org/1", "..").lastPathComponent, "file")
+        XCTAssertEqual(location("mxc://a.org/1", "../../note.txt").lastPathComponent, "..-..-note.txt")
     }
 
     func testListChanges() {
@@ -264,12 +288,24 @@ final class UnitTests: XCTestCase {
                        .people([FoundPerson(id: "@instagram_1:example.org", name: "June_Park & co [x]")]))
         let room = #"<a href="https://matrix.to/#/%2131hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM">June</a>"#
         for text in ["Created chat with `1` / June: June", "You already have a direct chat with `1` / June at June"] {
-            XCTAssertEqual(BotReply(text: text, html: "… \(june) … \(room)"), .chat(id: "!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM"))
+            XCTAssertEqual(BotReply(text: text, html: "… \(june) … \(room)"), .chat(id: "!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM",
+                                                                                               person: FoundPerson(id: "@instagram_1:example.org", name: "June_Park & co [x]")))
         }
         XCTAssertEqual(BotReply(text: "Failed to resolve identifier: the server said +1202 is not on WhatsApp", html: nil), .people([]))
         XCTAssertEqual(BotReply(text: "Failed to search for users: timeout", html: nil), .failed("Failed to search for users: timeout"))
         XCTAssertEqual(BotReply(text: "You're not logged in", html: nil), .signedOut)
         XCTAssertNil(BotReply(text: "State update for demo: `CONNECTED`", html: nil))
+    }
+
+    func testLateAnswersAreNotMistakenForThisOne() {
+        let june = FoundPerson(id: "@whatsapp_1:example.org", name: "June")
+        let chat = BotReply.chat(id: "!1:example.org", person: june)
+        XCTAssertTrue(chat.answersStart(with: june))
+        XCTAssertTrue(chat.answersStart(with: FoundPerson(id: "@whatsapp_lid-1:example.org", name: "June")))
+        XCTAssertFalse(chat.answersStart(with: FoundPerson(id: "@whatsapp_2:example.org", name: "Tom")))
+        XCTAssertFalse(BotReply.people([june]).answersStart(with: june))
+        XCTAssertFalse(chat.answersSearch)
+        XCTAssertTrue(BotReply.people([]).answersSearch)
     }
 
     func testPhoneNumbers() {

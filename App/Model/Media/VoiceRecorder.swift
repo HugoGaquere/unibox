@@ -40,7 +40,8 @@ final class VoiceRecorder {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try session.setActive(true)
-        let url = URL.temporaryDirectory.appending(path: "voice-\(UUID().uuidString).\(format == .oggOpus ? "caf" : "m4a")")
+        try FileManager.default.createDirectory(at: Self.recordings, withIntermediateDirectories: true)
+        let url = Self.recordings.appending(path: "voice-\(UUID().uuidString).\(format == .oggOpus ? "caf" : "m4a")")
         let recorder = try AVAudioRecorder(url: url, settings: Self.settings(format))
         recorder.isMeteringEnabled = true
         guard recorder.record() else { throw ActionError("Recording couldn't start.") }
@@ -56,6 +57,10 @@ final class VoiceRecorder {
             }
         }
     }
+
+    nonisolated static let recordings = URL.temporaryDirectory.appending(path: "recordings")
+
+    private static func converted(_ url: URL) -> URL { url.deletingPathExtension().appendingPathExtension("ogg") }
 
     nonisolated static func settings(_ format: Format) -> [String: Any] {
         [AVFormatIDKey: format == .oggOpus ? kAudioFormatOpus : kAudioFormatMPEG4AAC,
@@ -74,7 +79,9 @@ final class VoiceRecorder {
     func discard() {
         recorder?.stop()
         ticker?.cancel()
-        if let previewURL { try? FileManager.default.removeItem(at: previewURL) }
+        if let previewURL {
+            for url in [previewURL, Self.converted(previewURL)] { try? FileManager.default.removeItem(at: url) }
+        }
         recorder = nil
         previewURL = nil
         levels = []
@@ -90,7 +97,7 @@ final class VoiceRecorder {
         guard format == .oggOpus else {
             return Recording(url: url, mimeType: "audio/mp4", duration: elapsed, waveform: waveform)
         }
-        let ogg = url.deletingPathExtension().appendingPathExtension("ogg")
+        let ogg = Self.converted(url)
         try OggOpus.ogg(fromCAF: url).write(to: ogg)
         return Recording(url: ogg, mimeType: "audio/ogg; codecs=opus", duration: elapsed, waveform: waveform)
     }

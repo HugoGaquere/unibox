@@ -6,10 +6,11 @@ extension Room {
         let (names, continuation) = AsyncStream.makeStream(of: [String].self)
         let (updates, listener) = AsyncStream.makeStream(of: [String].self)
         let handle = subscribeToTypingNotifications(listener: TypingListener(listener))
+        let ownUserId = ownUserId()
         let task = Task {
             for await userIds in updates {
                 var result: [String] = []
-                for id in userIds where !Network.isBridgeBot(id) {
+                for id in userIds where !Network.isBridgeBot(id, for: ownUserId) {
                     result.append((try? await memberDisplayName(userId: id)) ?? id)
                 }
                 continuation.yield(result)

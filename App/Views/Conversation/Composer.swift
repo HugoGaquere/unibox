@@ -237,7 +237,6 @@ struct Composer: View {
                 let recording = try recorder.finish()
                 if await conversation.send(recording) {
                     recorder.discard()
-                    try? FileManager.default.removeItem(at: recording.url)
                     onSend()
                 }
             } catch {

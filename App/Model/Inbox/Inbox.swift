@@ -104,9 +104,9 @@ final class Inbox {
 
     // MARK: - People
 
-    /// Sends a command to a network's bridge bot. Nil when there was no answer.
-    func ask(_ command: String, on network: Network) async -> BotReply? {
-        await bridgeChats.ask(command, on: network)
+    /// Sends a command to a network's bridge bot. Nil when there was no answer that fits.
+    func ask(_ command: String, on network: Network, accepting fits: @escaping (BotReply) -> Bool) async -> BotReply? {
+        await bridgeChats.ask(command, on: network, accepting: fits)
     }
 
     /// Networks where a person can be looked up.

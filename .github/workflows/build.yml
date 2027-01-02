@@ -18,16 +18,8 @@ jobs:
   app:
     runs-on: macos-26-intel
     timeout-minutes: 45
-    permissions:
-      contents: write
-    env:
-      GH_REPO: ${{ github.repository }}
-      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      PR_TAG: v0.2.${{ github.run_number }}-pr${{ github.event.number }}
-      CAN_PUBLISH_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-      NOTES: Unsigned build. Sign it with your own certificate, for example in Feather.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: ci/generate_project.sh
@@ -46,25 +38,41 @@ jobs:
           lipo -archs "$app/Unibox" | grep -w arm64
           mkdir Payload && cp -R "$app" Payload/
           zip -qry Pip.ipa Payload && ls -lh Pip.ipa
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: Pip.ipa
+          compression-level: 0
+
+  # Apart from the build, because only this may change the releases.
+  preview:
+    needs: app
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      PR_TAG: v0.2.${{ github.run_number }}-pr${{ github.event.number }}
+      NOTES: Unsigned build. Sign it with your own certificate, for example in Feather.
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app
       - name: Publish pull request build
-        if: env.CAN_PUBLISH_PR == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$PR_TAG" Pip.ipa --prerelease --target "$SHA" \
             --title "Pip $VERSION (pull request ${{ github.event.number }})" --notes "$NOTES Not tested yet."
-      - uses: actions/upload-artifact@v7
-        with:
-          name: app
-          path: Pip.ipa
-          compression-level: 0
 
   # The Matrix SDK has no simulator version for Intel.
   test:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Both take minutes, mostly waiting, so they start while the app builds.
@@ -112,7 +120,7 @@ jobs:
           # What the app logged about syncing, to explain a test that waited in vain. It names no person or chat.
           xcrun simctl spawn "iPhone 17" log show --last 45m --style compact \
             --predicate 'subsystem == "io.github.hugogaquere.unibox"' > screenshots/app.log || true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.test.outcome != 'skipped'
         with:
           name: screenshots
@@ -121,7 +129,7 @@ jobs:
 
   # Marks the pull request build with the result, and releases `main` only when everything passed.
   finish:
-    needs: [app, test]
+    needs: [app, preview, test]
     if: always() && needs.app.result == 'success' && needs.test.result != 'cancelled'
     runs-on: ubuntu-latest
     permissions:
@@ -130,17 +138,16 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       PR_TAG: v0.2.${{ github.run_number }}-pr${{ github.event.number }}
-      CAN_PUBLISH_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
       NOTES: Unsigned build. Sign it with your own certificate, for example in Feather.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app
       - name: Record the test result on the pull request build
-        if: env.CAN_PUBLISH_PR == 'true'
+        if: needs.preview.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$PR_TAG" --notes "$NOTES ${{ needs.test.result == 'success' && 'All tests passed.' || 'Some tests failed.' }}"

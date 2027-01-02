@@ -17,7 +17,7 @@ extension Room {
         var people: [Member] = []
         while let chunk = iterator.nextChunk(chunkSize: 200), !chunk.isEmpty {
             for member in chunk {
-                guard case .join = member.membership, !member.isServiceMember, !Network.isBridgeBot(member.userId) else { continue }
+                guard case .join = member.membership, !member.isServiceMember, !Network.isBridgeBot(member.userId, for: ownUserId) else { continue }
                 people.append(Member(id: member.userId, name: member.displayName ?? member.userId,
                                      avatar: member.avatarUrl.map(Media.init(avatarUrl:)), isMe: member.userId == ownUserId))
             }

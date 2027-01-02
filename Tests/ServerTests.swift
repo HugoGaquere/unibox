@@ -69,6 +69,19 @@ final class ServerTests: XCTestCase {
         XCTAssertNil(SessionStore.load())
     }
 
+    /// When the local data can't be opened any more, signing out must still end the session and delete everything.
+    func testSigningOutWithoutOpeningTheSession() async throws {
+        let stored = try await signIn().stored
+        let folder = URL.applicationSupportDirectory.appending(path: "Sessions/\(stored.storeId)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+        let isEnded = await MatrixAccount.signOut(stored)
+        XCTAssertTrue(isEnded)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        // The server no longer accepts it.
+        let isEndedAgain = await MatrixAccount.signOut(stored)
+        XCTAssertFalse(isEndedAgain)
+    }
+
     func testWrongPasswordIsExplained() async throws {
         do {
             _ = try await signIn(password: "nope")

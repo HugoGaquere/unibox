@@ -6,7 +6,8 @@ options:
 packages:
   MatrixRustSDK:
     url: https://github.com/element-hq/matrix-rust-components-swift
-    exactVersion: 26.12.29
+    # 26.12.29, by commit: unlike a version, it can't be changed afterwards.
+    revision: beaf71591cd8ba49a88327c000785aec91fa5edd
 settings:
   base:
     SWIFT_VERSION: "5.0"

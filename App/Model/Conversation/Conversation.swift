@@ -106,7 +106,8 @@ final class Conversation {
     /// Call when the latest message is on screen. The other person may see that you read it.
     func markRead() async {
         // Someone who isn't a contact yet shouldn't learn that you looked.
-        guard focusedEventId == nil, !isRequest else { return }
+        guard focusedEventId == nil else { return }
+        if rules.isBridged, await bridges.isRequest(chat.id) { return }
         try? await timeline.markAsRead(receiptType: .read)
         if chat.isMarkedUnread { try? await room.setUnreadFlag(newValue: false) }
     }
