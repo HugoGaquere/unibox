@@ -194,6 +194,7 @@ private struct AppearanceScreen: View {
 private struct VoiceScreen: View {
     @Environment(VoicePlayer.self) private var player
     @AppStorage(VoicePlayer.raiseToListenKey) private var raisesToListen = true
+    @AppStorage(SpeechService.languageKey) private var language = ""
 
     var body: some View {
         Form {
@@ -206,6 +207,19 @@ private struct VoiceScreen: View {
             } footer: {
                 Text("Lift your iPhone to your ear during playback to use the earpiece.").foregroundStyle(Theme.secondary)
             }
+            Section {
+                NavigationLink { SpokenLanguageScreen() } label: {
+                    LabeledContent("Spoken language") {
+                        Text(SpokenLanguageScreen.name(of: language.isEmpty ? SpeechService.language() : Locale(identifier: language)))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+            } header: {
+                Text("Transcription")
+            } footer: {
+                Text("Audio stays on this iPhone.").foregroundStyle(Theme.secondary)
+            }
+            .headerProminence(.increased)
         }
         .navigationTitle("Voice and media")
         .navigationBarTitleDisplayMode(.inline)

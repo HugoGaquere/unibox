@@ -13,6 +13,8 @@ final class ConversationOverlays {
     var file: URL?
     var reactions: ReactionSheet?
     var forwarding: Forwarding?
+    /// The languages voice messages can be transcribed from.
+    var showsLanguages = false
     /// Plays shared Reels in their message.
     let reels = InlinePlayer()
     /// Increases each time the keyboard should come up.
@@ -76,6 +78,7 @@ struct OverlayPresenter: ViewModifier {
             .sheet(item: $overlays.forwarding) { forwarding in
                 ForwardSheet(forwarding: forwarding, inbox: inbox, source: conversation.chat) { conversation.selection = nil }
             }
+            .sheet(isPresented: $overlays.showsLanguages) { SpokenLanguageSheet() }
             .sheet(item: $overlays.reactions) { sheet in
                 switch sheet {
                 case .pick(let message):

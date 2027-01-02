@@ -6,6 +6,7 @@ struct MessageRow: View {
     let conversation: Conversation
     let overlays: ConversationOverlays
     @Environment(\.mediaLoader) private var loader
+    @Environment(Transcripts.self) private var transcripts
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isOpening = false
 
@@ -199,10 +200,8 @@ struct MessageRow: View {
             filled(message) {
                 VoiceBubble(source: playerSource(message), duration: duration, waveform: waveform,
                             color: message.isOwn ? Theme.onAction : Theme.action,
-                            buttonColor: message.isOwn ? Theme.action : Theme.onAction) {
-                    guard let loader else { throw ActionError("This voice message can't be loaded.") }
-                    return try await loader.playable(file)
-                }
+                            buttonColor: message.isOwn ? Theme.action : Theme.onAction,
+                            onChangeLanguage: { overlays.showsLanguages = true }) { try await playable(file) }
             }
         case .file(let file, let size, let caption):
             filled(message) {
@@ -230,11 +229,10 @@ struct MessageRow: View {
         }
     }
 
-    /// The event's own ID stays the same when the chat is opened again, so the bubble still knows that it is playing.
     private func playerSource(_ message: Message) -> VoicePlayer.Source {
         let chat = conversation.chat
         let sender = message.isOwn ? "You" : message.senderName.firstWord
-        return VoicePlayer.Source(id: message.eventId ?? message.id, title: chat.isDirect ? chat.name : "\(sender) · \(chat.name)",
+        return VoicePlayer.Source(id: message.voiceId, title: chat.isDirect ? chat.name : "\(sender) · \(chat.name)",
                                   route: message.eventId.map { .message(chatId: chat.id, eventId: $0) } ?? .chat(chat.id))
     }
 
@@ -259,6 +257,11 @@ struct MessageRow: View {
 
     /// Pictures from someone you haven't accepted load only when you tap them.
     private func automatic(_ media: Media?) -> Media? { conversation.isRequest ? nil : media }
+
+    private func playable(_ file: RemoteFile) async throws -> URL {
+        guard let loader else { throw ActionError("This voice message can't be loaded.") }
+        return try await loader.playable(file)
+    }
 
     private func showPhoto(_ message: Message) {
         overlays.reels.pause()
@@ -367,6 +370,17 @@ struct MessageRow: View {
             }
             if case .text = message.content {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.plainText }
+            }
+            if case .voice(let file, _, _) = message.content {
+                let id = message.voiceId
+                if transcripts.states[id] == nil {
+                    Button("Transcribe", systemImage: "text.quote") { transcripts.show(id) { try await playable(file) } }
+                } else {
+                    if case .text(let text) = transcripts.states[id] {
+                        Button("Copy transcript", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                    }
+                    Button("Hide transcript", systemImage: "text.quote") { transcripts.hide(id) }
+                }
             }
             if let post = message.post {
                 Button("Open in \(post.appName)", systemImage: "arrow.up.forward.app") { overlays.open(post) }

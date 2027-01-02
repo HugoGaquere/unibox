@@ -64,6 +64,10 @@ struct Message: Identifiable, Equatable {
     var eventId: String? {
         if case .eventId(let id) = reference { id } else { nil }
     }
+
+    /// Names a voice message for the player and its transcript. The event's own ID stays the same when the chat is opened
+    /// again, so the bubble still knows that it is playing.
+    var voiceId: String { eventId ?? id }
 }
 
 extension Message {

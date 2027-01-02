@@ -17,6 +17,7 @@ struct ReelBubble: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var name: String { post.kind.title.lowercased() }
     private var isCurrent: Bool { player.currentId == id }
     private var isPlaying: Bool { isCurrent && player.isPlaying }
     private var isLoading: Bool { isCurrent && player.isLoading }
@@ -37,7 +38,7 @@ struct ReelBubble: View {
         }
         .buttonStyle(.plain)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isPlaying)
-        .accessibilityLabel(isLoading ? "Loading reel" : isPlaying ? "Pause reel" : "Play reel")
+        .accessibilityLabel(isLoading ? "Loading \(name)" : isPlaying ? "Pause \(name)" : "Play \(name)")
         .overlay(alignment: .topLeading) { PostTag(kind: post.kind).padding(10).allowsHitTesting(false) }
         .overlay(alignment: .topTrailing) { fullScreenButton }
         .overlay { if player.failedId == id { failure } }
@@ -74,7 +75,7 @@ struct ReelBubble: View {
 
     private var failure: some View {
         VStack(spacing: 4) {
-            Text("Can't play this reel").font(.subheadline.weight(.semibold))
+            Text("Can't play this \(name)").font(.subheadline.weight(.semibold))
             Button("Try again", action: toggle).frame(minHeight: 44)
             Button("Open in \(post.appName)") { openURL(post.url) }.frame(minHeight: 44)
         }

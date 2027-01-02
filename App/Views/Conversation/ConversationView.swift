@@ -17,6 +17,7 @@ struct ConversationView: View {
     @State private var scrollToLatest = 0
     @FocusState private var isWriting: Bool
     @Environment(VoicePlayer.self) private var player
+    @Environment(Transcripts.self) private var transcripts
     @Environment(\.mediaLoader) private var loader
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -111,15 +112,22 @@ struct ConversationView: View {
         inset > 0 && inset < 60 ? max(0, 12 - inset) : 12
     }
 
-    /// The voice message being played shows more controls, and circles take room while selecting.
+    /// The voice message being played shows more controls, a transcript takes room, and so do circles while selecting.
     private var resizedRows: [String: String] {
         if conversation.selection != nil {
             return Dictionary(conversation.messages.map { ($0.id, "selecting") }, uniquingKeysWith: { first, _ in first })
         }
-        let (current, failed) = (player.currentId, player.failedId)
-        guard let id = current ?? failed,
-              let message = conversation.messages.last(where: { ($0.eventId ?? $0.id) == id }) else { return [:] }
-        return [message.id: failed != nil ? "failed" : player.isLoading ? "loading" : "playing"]
+        let transcripts = transcripts.states
+        let played = player.currentId ?? player.failedId
+        guard played != nil || !transcripts.isEmpty else { return [:] }
+        let playing = player.failedId != nil ? "failed" : player.isLoading ? "loading" : "playing"
+        var rows: [String: String] = [:]
+        for message in conversation.messages {
+            guard case .voice = message.content else { continue }
+            let parts = [message.voiceId == played ? playing : nil, transcripts[message.voiceId].map { "\($0)" }].compactMap { $0 }
+            if !parts.isEmpty { rows[message.id] = parts.joined(separator: " ") }
+        }
+        return rows
     }
 
     private var messages: some View {
@@ -140,6 +148,7 @@ struct ConversationView: View {
             } rowView: { row in
                 MessageRow(row: row, conversation: conversation, overlays: overlays)
                     .environment(player)
+                    .environment(transcripts)
                     // Table cells don't inherit the environment, and they are reused for other rows.
                     .environment(\.mediaLoader, loader)
                     .environment(\.openURL, OpenURLAction { overlays.open($0) })
