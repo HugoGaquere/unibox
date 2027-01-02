@@ -138,7 +138,7 @@ final class PersonSearch {
     }
 
     /// "+12025550143" from however it was typed, or nil without a country code.
-    static func phoneNumber(_ text: String) -> String? {
+    nonisolated static func phoneNumber(_ text: String) -> String? {
         var text = text.filter { !" ()-./\u{00A0}".contains($0) }
         if text.hasPrefix("00") { text = "+" + text.dropFirst(2) }
         guard text.hasPrefix("+") else { return nil }
